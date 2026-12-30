@@ -25,7 +25,7 @@ Only an optional extra, the *helper*, runs with root rights. It is one more file
 | Turns off the phone's own blue light for chat messages (can be turned back on) | – | ✅ |
 | Front screen: clock, music, weather, messages and calls in retro dots | – | ✅ |
 | Battery: how long it lasts, what uses it, temperature | level and draw only | ✅ |
-| Tweaks: brightness of the keypad light, sound out (speaker or Bluetooth), IPv6 off on Wi-Fi, phone's blue light | – | ✅ |
+| Tweaks: brightness of the keypad light, sound out (speaker or Bluetooth), IPv6 off on Wi-Fi, phone's blue light, headphones that connect the wrong way round | – | ✅ |
 | **Runs with root rights** | **No** | **Yes** |
 
 Without the helper those six rows simply don't appear in Notifications, and the phone's own lights for them keep working as before.
@@ -41,7 +41,7 @@ Without the helper those six rows simply don't appear in Notifications, and the 
 - Quiet hours
 - Front screen, with the helper: clock, music, weather, messages and calls in retro dots on the outer screen (see [Front screen](#front-screen))
 - Battery: level, draw, charging power and temperature; with the helper also how long it lasts and what wakes the phone
-- Tweaks, with the helper: make the keypad light weaker (see [Keypad light](#keypad-light)), send sound to the speaker or Bluetooth when it gets stuck (see [Sound out](#sound-out)), turn IPv6 off on Wi-Fi (see [Battery](#battery)), or bring back the phone's own blue light
+- Tweaks, with the helper: make the keypad light weaker (see [Keypad light](#keypad-light)), send sound to the speaker or Bluetooth when it gets stuck (see [Sound out](#sound-out)), turn IPv6 off on Wi-Fi (see [Battery](#battery)), bring back the phone's own blue light, turn a Bluetooth music link around when headphones set it up the wrong way (see [Headphones](#headphones))
 - Updates: off unless you turn it on; then it tells you when a new version is out
 - Works entirely from the keypad
 
@@ -135,6 +135,7 @@ Remove **Lights helper** from the phone's app grid, like any other app. The phon
 - switches off seven of the phone's own light patterns (incoming call, missed call, SMS, chat message, charging, battery full, battery low), so the two don't fight over the lights
 - only if you choose it on the Tweaks page: turns IPv6 off for your Wi-Fi networks. Removing the helper turns it back on for the networks in range
 - only if you choose it on the Tweaks page: turns the phone's own blue light for chats back on, or asks the phone to prefer the speaker or Bluetooth for sound. Removing the helper lets the phone decide again
+- only if you choose it on the Tweaks page: writes one line into `/etc/pulse/bluez5_discover_custom.pa`, so that the (patched) sound server stops offering the listening end of the Bluetooth music link, and loads its Bluetooth module anew (see [Headphones](#headphones)). Removing the helper removes the file and loads the module as the phone would
 - only if you choose it on the Tweaks page: turns the phone's own **Keypad backlight** setting on or off, and runs a small program that makes that light weaker while it is on. The brightness is kept in `/var/lib/callback-lights` too, so that it is right already where you type the first password after a restart. Removing the helper stops the program, and the light is at full again
 
 ## Front screen
@@ -183,6 +184,18 @@ Sometimes sound stays on the phone speaker after headphones or a car radio conne
 - **Bluetooth**: sound goes to the connected Bluetooth device
 
 The page shows where sound goes right now, and says so when Bluetooth is chosen but the phone has no Bluetooth device ready for sound. Set it back to **Auto** once sound is where it should be, or Speaker stays on even when you connect headphones. It needs the helper, which asks the phone's own sound manager (ohmd) to prefer that output. Tested with Bluetooth headphones; not yet with a car radio or during calls.
+
+## Headphones
+
+Some headphones, the Soundcore Space A40 for one, set up the Bluetooth music link themselves, and the wrong way round: they take the phone's *listening* end, as if the phone were going to send them nothing and they were going to send it music. The phone then never gets an output for them, its sound manager never sees a link it could play on, and music stays on the speaker, however often you reconnect. In the phone's logs BlueZ says `SET_CONFIGURATION request rejected: Stream End Point in Use`. Headphones that only play (the JBL Tour One M2, say) never do this: only ones that can also send music have that end to take.
+
+The phone offers its listening end so that another device can play music *to* it, as if it were a Bluetooth speaker. Jolla's sound server (PulseAudio) has no switch for that, so [pulseaudio/](pulseaudio/) in this repo carries a small patch that adds one, the option `enable_a2dp_source` of its Bluetooth module, and builds Jolla's own package with it. The sound server from that package behaves exactly like the phone's own until the option is set.
+
+**Tweaks**, **Headphones** is the switch. It is **Off** at first. **On**: the helper writes the option into `/etc/pulse/bluez5_discover_custom.pa` (a file the phone's own sound configuration already includes when it exists), loads the Bluetooth module anew in the running sound server, and connects the music devices that were connected again, so that they get a link the right way round. From then on no device can take the phone's listening end, so no other device can play music to the phone over Bluetooth either. **Off** removes the file and loads the module as the phone would. Nothing is changed during a call: it is done when the call ends.
+
+It needs the helper and the patched sound server. Without the latter the page says so, and the **Updates** page offers it as `lights-pulseaudio.rpm` (install it like the helper: tap the file in Files, Downloads), then restart the phone. The helper never leaves the file behind for a sound server that does not know the option (a Sailfish OS update puts Jolla's own package back): that server would refuse to load its Bluetooth module, and Bluetooth sound would be gone. Removing the helper removes the file too.
+
+The separate [Headphone Fixer](https://github.com/bzupnick/sailfish-headphonefixer) app watched the sound server and turned a backwards link around after the fact; the option in the sound server makes the backwards link impossible instead. Tested with the Soundcore Space A40; a car radio has not been tried.
 
 ## Keypad light
 

@@ -1,0 +1,1 @@
+Tweaks, Headphones (needs the helper and a sound server with the option, a download away): keeps headphones from taking the phone's listening end of the Bluetooth music link, so music plays on them. Off unless you turn it on.

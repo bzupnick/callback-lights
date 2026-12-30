@@ -1,0 +1,156 @@
+diff --git a/src/modules/bluetooth/bluez5-util.c b/src/modules/bluetooth/bluez5-util.c
+index 7d71c59..4ba43f0 100644
+--- a/src/modules/bluetooth/bluez5-util.c
++++ b/src/modules/bluetooth/bluez5-util.c
+@@ -149,6 +149,7 @@ struct pa_bluetooth_discovery {
+     bool enable_native_hsp_hs;
+     bool enable_native_hfp_hf;
+     bool enable_msbc;
++    bool enable_a2dp_source;
+ 
+     bool droid_backend;
+     pa_droid_volume_control *droid_volume;
+@@ -1226,6 +1227,14 @@ bool pa_bluetooth_discovery_get_enable_msbc(pa_bluetooth_discovery *y)
+     return y->enable_msbc;
+ }
+ 
++bool pa_bluetooth_discovery_get_enable_a2dp_source(pa_bluetooth_discovery *y)
++{
++    pa_assert(y);
++    pa_assert(PA_REFCNT_VALUE(y) > 0);
++
++    return y->enable_a2dp_source;
++}
++
+ pa_hashmap* pa_bluetooth_discovery_get_transports(pa_bluetooth_discovery *y) {
+     pa_assert(y);
+     pa_assert(PA_REFCNT_VALUE(y) > 0);
+@@ -1868,8 +1877,9 @@ finish:
+         const pa_a2dp_endpoint_conf *endpoint_conf;
+         endpoint_conf = pa_bluetooth_get_a2dp_endpoint_conf("sbc");
+         pa_assert(endpoint_conf);
+-        register_legacy_sbc_endpoint(y, endpoint_conf, path, A2DP_SINK_ENDPOINT "/sbc",
+-                PA_BLUETOOTH_UUID_A2DP_SINK);
++        if (y->enable_a2dp_source)
++            register_legacy_sbc_endpoint(y, endpoint_conf, path, A2DP_SINK_ENDPOINT "/sbc",
++                    PA_BLUETOOTH_UUID_A2DP_SINK);
+         register_legacy_sbc_endpoint(y, endpoint_conf, path, A2DP_SOURCE_ENDPOINT "/sbc",
+                 PA_BLUETOOTH_UUID_A2DP_SOURCE);
+         pa_log_warn("Only SBC codec is available for A2DP profiles");
+@@ -2859,7 +2869,7 @@ static DBusHandlerResult object_manager_handler(DBusConnection *c, DBusMessage *
+ 
+             codec_id = endpoint_conf->id.codec_id;
+ 
+-            if (endpoint_conf->can_be_supported(false)) {
++            if (y->enable_a2dp_source && endpoint_conf->can_be_supported(false)) {
+                 capabilities_size = endpoint_conf->fill_capabilities(capabilities);
+                 pa_assert(capabilities_size != 0);
+                 endpoint = pa_sprintf_malloc("%s/%s", A2DP_SINK_ENDPOINT, endpoint_conf->bt_codec.name);
+@@ -2904,7 +2914,7 @@ static void object_manager_done(pa_bluetooth_discovery *y) {
+             A2DP_OBJECT_MANAGER_PATH);
+ }
+ 
+-pa_bluetooth_discovery* pa_bluetooth_discovery_get(pa_core *c, int headset_backend, bool enable_native_hsp_hs, bool enable_native_hfp_hf, bool enable_msbc) {
++pa_bluetooth_discovery* pa_bluetooth_discovery_get(pa_core *c, int headset_backend, bool enable_native_hsp_hs, bool enable_native_hfp_hf, bool enable_msbc, bool enable_a2dp_source) {
+     pa_bluetooth_discovery *y;
+     DBusError err;
+     DBusConnection *conn;
+@@ -2925,6 +2935,7 @@ pa_bluetooth_discovery* pa_bluetooth_discovery_get(pa_core *c, int headset_backe
+     y->enable_native_hsp_hs = enable_native_hsp_hs;
+     y->enable_native_hfp_hf = enable_native_hfp_hf;
+     y->enable_msbc = enable_msbc;
++    y->enable_a2dp_source = enable_a2dp_source;
+     y->adapters = pa_hashmap_new_full(pa_idxset_string_hash_func, pa_idxset_string_compare_func, NULL,
+                                       (pa_free_cb_t) adapter_free);
+     y->devices = pa_hashmap_new_full(pa_idxset_string_hash_func, pa_idxset_string_compare_func, NULL,
+@@ -2981,7 +2992,7 @@ pa_bluetooth_discovery* pa_bluetooth_discovery_get(pa_core *c, int headset_backe
+     count = pa_bluetooth_a2dp_endpoint_conf_count();
+     for (i = 0; i < count; i++) {
+         endpoint_conf = pa_bluetooth_a2dp_endpoint_conf_iter(i);
+-        if (endpoint_conf->can_be_supported(false)) {
++        if (y->enable_a2dp_source && endpoint_conf->can_be_supported(false)) {
+             endpoint = pa_sprintf_malloc("%s/%s", A2DP_SINK_ENDPOINT, endpoint_conf->bt_codec.name);
+             endpoint_init(y, endpoint);
+             pa_xfree(endpoint);
+@@ -3074,7 +3085,7 @@ void pa_bluetooth_discovery_unref(pa_bluetooth_discovery *y) {
+         for (i = 0; i < count; i++) {
+             endpoint_conf = pa_bluetooth_a2dp_endpoint_conf_iter(i);
+ 
+-            if (endpoint_conf->can_be_supported(false)) {
++            if (y->enable_a2dp_source && endpoint_conf->can_be_supported(false)) {
+                 endpoint = pa_sprintf_malloc("%s/%s", A2DP_SINK_ENDPOINT, endpoint_conf->bt_codec.name);
+                 endpoint_done(y, endpoint);
+                 pa_xfree(endpoint);
+diff --git a/src/modules/bluetooth/bluez5-util.h b/src/modules/bluetooth/bluez5-util.h
+index 888d05c..1a0e987 100644
+--- a/src/modules/bluetooth/bluez5-util.h
++++ b/src/modules/bluetooth/bluez5-util.h
+@@ -249,12 +249,13 @@ static inline bool pa_bluetooth_uuid_is_hsp_hs(const char *uuid) {
+ #define HEADSET_BACKEND_AUTO 2
+ #define HEADSET_BACKEND_DROID 3
+ 
+-pa_bluetooth_discovery* pa_bluetooth_discovery_get(pa_core *core, int headset_backend, bool enable_native_hsp_hs, bool enable_native_hfp_hf, bool enable_msbc);
++pa_bluetooth_discovery* pa_bluetooth_discovery_get(pa_core *core, int headset_backend, bool enable_native_hsp_hs, bool enable_native_hfp_hf, bool enable_msbc, bool enable_a2dp_source);
+ pa_bluetooth_discovery* pa_bluetooth_discovery_ref(pa_bluetooth_discovery *y);
+ void pa_bluetooth_discovery_unref(pa_bluetooth_discovery *y);
+ void pa_bluetooth_discovery_set_ofono_running(pa_bluetooth_discovery *y, bool is_running);
+ bool pa_bluetooth_discovery_get_enable_native_hsp_hs(pa_bluetooth_discovery *y);
+ bool pa_bluetooth_discovery_get_enable_native_hfp_hf(pa_bluetooth_discovery *y);
+ bool pa_bluetooth_discovery_get_enable_msbc(pa_bluetooth_discovery *y);
++bool pa_bluetooth_discovery_get_enable_a2dp_source(pa_bluetooth_discovery *y);
+ pa_hashmap* pa_bluetooth_discovery_get_transports(pa_bluetooth_discovery *y);
+ #endif
+diff --git a/src/modules/bluetooth/module-bluez5-discover.c b/src/modules/bluetooth/module-bluez5-discover.c
+index b1c8eb6..ab8bb57 100644
+--- a/src/modules/bluetooth/module-bluez5-discover.c
++++ b/src/modules/bluetooth/module-bluez5-discover.c
+@@ -42,6 +42,7 @@ PA_MODULE_USAGE(
+     "enable_native_hsp_hs=<boolean, enable HSP support in native backend>"
+     "enable_native_hfp_hf=<boolean, enable HFP support in native backend>"
+     "avrcp_absolute_volume=<synchronize volume with peer, true by default>"
++    "enable_a2dp_source=<boolean, offer the A2DP Sink role so that remote devices can play audio to this host (a2dp_source profile), default is true>"
+ );
+ 
+ static const char* const valid_modargs[] = {
+@@ -52,6 +53,7 @@ static const char* const valid_modargs[] = {
+     "enable_native_hsp_hs",
+     "enable_native_hfp_hf",
+     "avrcp_absolute_volume",
++    "enable_a2dp_source",
+     NULL
+ };
+ 
+@@ -127,6 +129,7 @@ int pa__init(pa_module *m) {
+     uint32_t output_rate_refresh_interval_ms;
+     bool enable_native_hsp_hs;
+     bool enable_native_hfp_hf;
++    bool enable_a2dp_source;
+ 
+     pa_assert(m);
+ 
+@@ -177,6 +180,16 @@ int pa__init(pa_module *m) {
+         goto fail;
+     }
+ 
++    /* Some headsets (e.g. Soundcore Space A40) configure the host's A2DP Sink
++     * endpoint on connect, which gives the host a source for them and no sink;
++     * audio then stays on the local speaker. Leaving the role out keeps such
++     * devices on the host's A2DP Source endpoint. */
++    enable_a2dp_source = true;
++    if (pa_modargs_get_value_boolean(ma, "enable_a2dp_source", &enable_a2dp_source) < 0) {
++        pa_log("enable_a2dp_source must be true or false");
++        goto fail;
++    }
++
+     output_rate_refresh_interval_ms = DEFAULT_OUTPUT_RATE_REFRESH_INTERVAL_MS;
+     if (pa_modargs_get_value_u32(ma, "output_rate_refresh_interval_ms", &output_rate_refresh_interval_ms) < 0) {
+         pa_log("Invalid value for output_rate_refresh_interval parameter.");
+@@ -191,7 +204,7 @@ int pa__init(pa_module *m) {
+     u->output_rate_refresh_interval_ms = output_rate_refresh_interval_ms;
+     u->loaded_device_paths = pa_hashmap_new(pa_idxset_string_hash_func, pa_idxset_string_compare_func);
+ 
+-    if (!(u->discovery = pa_bluetooth_discovery_get(u->core, headset_backend, enable_native_hsp_hs, enable_native_hfp_hf, enable_msbc)))
++    if (!(u->discovery = pa_bluetooth_discovery_get(u->core, headset_backend, enable_native_hsp_hs, enable_native_hfp_hf, enable_msbc, enable_a2dp_source)))
+         goto fail;
+ 
+     u->device_connection_changed_slot =

@@ -116,6 +116,103 @@ route() {
 # From the type the phone gives for Bluetooth sound: 1 << 25 = can be used now.
 ready() { if [ $(($1 & 33554432)) = 0 ]; then tell bluetooth no; else tell bluetooth yes; fi; }
 
+# ---- Sound: what the Headphones tweak below uses ----
+# It talks to the user's PulseAudio.
+# the "keeping alive" mechanisms are only used during specific "sleep"s mid-command so as not to disrupt a change
+# if the lid gets closed mid-command.
+PA="user pactl"
+LOCK= # the wake lock's name: each service sets its own
+awake() { echo "$LOCK ${1}000000000" >| /sys/power/wake_lock 2> /dev/null; }
+asleep() { echo $LOCK >| /sys/power/wake_unlock 2> /dev/null; }
+
+# exit 0: call is in-progress
+# exit 1: no call in progress
+talking() {
+  m=$(dbus-send --system --print-reply --reply-timeout=3000 --dest=org.ofono / org.ofono.Manager.GetModems 2> /dev/null | grep -o '/ril_[0-9]*' | head -n 1)
+  [ -n "$m" ] && dbus-send --system --print-reply --reply-timeout=3000 --dest=org.ofono "$m" org.ofono.VoiceCallManager.GetCalls 2> /dev/null | grep -q 'object path'
+}
+
+# ---- Headphones: as chosen on the Tweaks page, "on" or "off" ----
+# Some headphones (the Soundcore Space A40 for one) set up the Bluetooth music link themselves, and
+# the wrong way round: they take the phone's listening end (the A2DP Sink role, which PulseAudio offers
+# so that another device can play music to the phone), the phone never gets an output for them, and
+# music stays on the speaker. The cure is in the sound server: the patched PulseAudio in pulseaudio/
+# of this repo adds the option enable_a2dp_source to module-bluez5-discover, and false stops offering
+# that end at all, so the link can only go the right way.
+# "on" writes the option into /etc/pulse/bluez5_discover_custom.pa (the phone's own default_sailfish.pa
+# includes that file when it exists, instead of its own load-module line), and loads the module anew
+# in the running server; "off" removes the file and loads the module as the phone would. The reload lets
+# go of the connected music devices, so they are connected again afterwards, not during a call.
+# A sound server without the option (stock, or after an OS update put stock back) must never see the
+# file: the module would refuse to load and Bluetooth sound would be gone. So the file exists only while
+# the installed server knows the option, which is checked at every start and every change of the setting.
+# What the app is told: "headphones" on, off or needs (on wanted, but no server with the option), and
+# "headphones-state": install (get the package), restart (installed, the running server is still the old
+# one), call (set up once the call ends), set HH:MM (done; music devices were connected again).
+HP=callback-lights-headphones
+HPF=/etc/pulse/bluez5_discover_custom.pa
+A2DP_SINK_UUID=0000110b-0000-1000-8000-00805f9b34fb # a device with this can play music
+
+headphones_on() { [ "$(head -c 2 "$A/headphones" 2> /dev/null)" = on ]; }
+
+# The Bluetooth devices that are connected and can play music (A2DP-capable), one a line.
+connected_a2dp_sinks() {
+  for d in $(busctl --system tree --list org.bluez 2> /dev/null | grep -o '/org/bluez/hci[0-9]*/dev_[0-9A-F_]*$'); do
+    [ "$(busctl --system get-property org.bluez "$d" org.bluez.Device1 Connected 2> /dev/null)" = "b true" ] || continue
+    busctl --system get-property org.bluez "$d" org.bluez.Device1 UUIDs 2> /dev/null | grep -q $A2DP_SINK_UUID && echo "$d"
+  done
+}
+
+# Does the installed sound server know the option? Its module names its options.
+headphones_able() { grep -qs enable_a2dp_source /usr/lib*/pulse-*/modules/module-bluez5-discover.so; }
+# The user's PulseAudio, by its process.
+pa_pid() { for p in $(pidof pulseaudio); do [ "$(stat -c %U /proc/$p 2> /dev/null)" = defaultuser ] && { echo $p; return; }; done; }
+# The running server is older than the installed one: its program file was replaced under it (an install
+# of the package without a restart of the phone). The module it would load now does not match it.
+pa_replaced() { p=$(pa_pid); [ -n "$p" ] && case "$(readlink /proc/$p/exe 2> /dev/null)" in *"(deleted)") true ;; *) false ;; esac; }
+# The arguments the phone itself loads the module with, from its own configuration.
+bt_module_args() { a=$(sed -n 's/^[[:space:]]*load-module module-bluez5-discover[[:space:]]*\(.*\)$/\1/p' /etc/pulse/default_sailfish.pa 2> /dev/null | head -n 1); echo "${a:-headset=droid enable_msbc=false}"; }
+
+# What the app is told, once per change: "headphones" on, off or needs, and the state word after it.
+headphones_say() { [ "$1 $2" = "$hp_said" ] && return 0; hp_said="$1 $2"; tell headphones "$1"; [ -z "$2" ] || { echo "headphones: $2"; tell headphones-state "$2"; }; }
+
+# Puts the file and the running server as the setting says. "$1" = off: as if the setting were off (the
+# helper is being removed). 0: done, or nothing more to do now; 1: not yet, ask again in a moment.
+headphones_apply() {
+  want=no word=off
+  if [ "$1" != off ] && headphones_on; then
+    headphones_able || { rm -f $HPF; headphones_say needs install; return 1; }
+    want=yes word=on
+  fi
+  if [ $want = yes ]; then
+    line="load-module module-bluez5-discover $(bt_module_args) enable_a2dp_source=false"
+    [ "$(cat $HPF 2> /dev/null)" = "$line" ] || { rm -f $HPF; echo "$line" > $HPF; }
+    pa_replaced && { headphones_say needs restart; return 1; } # the file is right for the server that comes then
+  else rm -f $HPF; fi
+  # The running server: its module, and whether it was loaded with the option.
+  mods=$($PA list modules short 2> /dev/null) || { headphones_say $word; return 0; } # no server to ask: it reads the file when it starts
+  m=$(echo "$mods" | awk '$2 == "module-bluez5-discover" { print $1; exit }')
+  case "$(echo "$mods" | awk '$2 == "module-bluez5-discover"')" in *enable_a2dp_source=false*) has=yes ;; *) has=no ;; esac
+  [ -n "$m" ] && [ $has = $want ] && { headphones_say $word; return 0; }
+  talking && { headphones_say $word call; return 1; } # the reload would end a device's call link
+  LOCK=$HP; awake 60
+  [ -z "$m" ] || $PA unload-module "$m" > /dev/null 2>&1
+  args=$(bt_module_args); [ $want = no ] || args="$args enable_a2dp_source=false"
+  if ! $PA load-module module-bluez5-discover $args > /dev/null 2>&1; then
+    echo "headphones: the sound server would not load the Bluetooth module with '$args'"
+    if [ $want = yes ]; then rm -f $HPF; $PA load-module module-bluez5-discover $(bt_module_args) > /dev/null 2>&1; word=needs; fi
+  fi
+  # The module let go of the music devices: connected again, they get a link the right way round.
+  for d in $(connected_a2dp_sinks); do
+    dbus-send --system --print-reply --reply-timeout=15000 --dest=org.bluez "$d" org.bluez.Device1.Disconnect > /dev/null 2>&1
+    sleep 2
+    dbus-send --system --print-reply --reply-timeout=30000 --dest=org.bluez "$d" org.bluez.Device1.Connect > /dev/null 2>&1
+  done
+  asleep
+  case $word in on) headphones_say on "set $(date +%H:%M)" ;; off) headphones_say off ;; needs) headphones_say needs install ;; esac
+  return 0
+}
+
 # ---- Front screen: as chosen on its page in the app ----
 # The phone's home screen (lipstick) shows there the page named in the user's own settings (dconf).
 # On puts ours there, off brings back the phone's own. What else was chosen is read by the page itself.
@@ -281,7 +378,7 @@ saved() { head -c 20000 "$A/$1" 2> /dev/null; }
 watch() {
   bell= pipe= isold= showlast=start
   rm -f $BELL; mkfifo -m 600 $BELL && exec 3<> $BELL && pipe=yes
-  last= asked= bluelast= soundlast=start frontlast=start keypadlast=start
+  last= asked= bluelast= soundlast=start frontlast=start keypadlast=start hplast=start hp_said=
   shown= home= asks= start1= start2= start3=
   [ -e /home/.appsupport ] || keypad
   # Early after a restart the battery reads -1 for a while: wait for it, a minute at most.
@@ -308,6 +405,8 @@ watch() {
     [ "$o" != "$soundlast" ] && { soundlast=$o; [ -n "$o" ] && sound || route; }
     k=$(saved keypad-light)
     [ "$k" != "$keypadlast" ] && keypad && keypadlast=$k
+    h=$(saved headphones)
+    if [ "$h" != "$hplast" ] || { [ -d "$D" ] && [ ! -e "$D/headphones" ]; }; then [ -e "$D/headphones" ] || hp_said=; headphones_apply && hplast=$h; fi
     f=$(saved front)
     if [ "$f" != "$frontlast" ] || { [ -d "$D" ] && [ ! -e "$D/front" ]; }; then front && frontlast=$f; fi
     w=$(saved show)
@@ -370,6 +469,7 @@ parse() {
 [ "$1" = parse ] && { parse; exit; }
 [ "$1" = wifi ] && { wifi "$2"; exit; }
 [ "$1" = cable ] && { cable; exit; }
+[ "$1" = headphones ] && { headphones_apply "$2"; exit 0; }
 [ "$1" = sound-auto ] && { $R Prefer suu speaker 1 0; $R Prefer suu bluetootha2dp 145 0; exit 0; } > /dev/null 2>&1
 watch &
 S="type='signal',interface='com.nokia.mce.signal',member="
