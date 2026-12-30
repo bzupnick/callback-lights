@@ -217,6 +217,29 @@ public class Main extends Activity {
   /** What the helper last did for them: a word (ok, turning, fixed, failed, player) and the device's name. */
   String[] headphonesState() { String s = Events.read(new File(Events.dir(this), "headphones-state")); int i = s.indexOf(' '); return i < 0 ? new String[]{s, ""} : new String[]{s.substring(0, i), s.substring(i + 1)}; }
 
+  /** Speaker: "on" has the helper bring the speaker output back after a crash of the phone's sound, "off" / "" leaves it. The helper reads it. */
+  File speakerFile() { return new File(getFilesDir(), "speaker"); }
+  boolean speaker() { return "on".equals(Events.read(speakerFile())); }
+  void setSpeaker(boolean on) {
+    try (java.io.FileWriter w = new java.io.FileWriter(speakerFile())) { w.write(on ? "on\n" : "off\n"); }
+    catch (java.io.IOException e) { android.widget.Toast.makeText(this, "Could not save", android.widget.Toast.LENGTH_LONG).show(); }
+    view.invalidate();
+  }
+  String speakerDone() { return Events.read(new File(Events.dir(this), "speaker")); }
+  /** A helper before 2.0.12 has no Speaker. */
+  boolean speakerReady() { return !speakerDone().isEmpty(); }
+  /** What the helper last found: a word (ok, fixed, reset, failed) and the time. */
+  String[] speakerState() { String s = Events.read(new File(Events.dir(this), "speaker-state")); int i = s.indexOf(' '); return i < 0 ? new String[]{s, ""} : new String[]{s.substring(0, i), s.substring(i + 1)}; }
+  long askedSpeaker;
+  /** Has the helper look at the speaker, when the Tweaks page is opened with Speaker on. */
+  void askSpeaker() {
+    if (!speaker() || !speakerReady()) return;
+    long now = SystemClock.elapsedRealtime();
+    if (now - askedSpeaker < 5000) return;
+    askedSpeaker = now;
+    try (java.io.FileWriter w = new java.io.FileWriter(new File(getFilesDir(), "speaker-ask"))) { w.write(now + "\n"); } catch (java.io.IOException e) { }
+  }
+
   /** Left and right on a Tweaks row. */
   void tweak(int d) {
     if (sel == 0) setKeypad((keypad() + d + KEYPAD.length) % KEYPAD.length);
@@ -224,6 +247,7 @@ public class Main extends Activity {
     else if (sel == 2) setWifi(!"off".equals(wifi()));
     else if (sel == 3) setBlue(!blue());
     else if (sel == 4) { if (headphonesReady()) setHeadphones(!headphones()); }
+    else if (speakerReady()) setSpeaker(!speaker());
   }
 
   // ---- front screen: what is chosen here the helper gives to the phone's home screen ----
@@ -413,7 +437,7 @@ public class Main extends Activity {
 
   // ---- what the keys do ----
 
-  int count() { return screen == MENU ? ROWS.length : screen == FRONT ? (frontReady() ? WEATHER + 1 : 1) : screen == CITY ? found.size() : screen == CITIES ? Math.min(Front.MOST, front.places.size() + 1) : screen == GUIDE ? PAGES.length - 2 : screen == UPDATES ? 1 + (busy() ? 0 : downloads().size()) : screen == BATTERY ? 1 : screen == TWEAKS ? (Events.helper(this) ? 5 : 1) : screen == HOME ? apps.size() : screen == ADD ? more.size() : screen == PEOPLE ? chats.size() : screen == QUIET ? 3 : removeRow() + 1; }
+  int count() { return screen == MENU ? ROWS.length : screen == FRONT ? (frontReady() ? WEATHER + 1 : 1) : screen == CITY ? found.size() : screen == CITIES ? Math.min(Front.MOST, front.places.size() + 1) : screen == GUIDE ? PAGES.length - 2 : screen == UPDATES ? 1 + (busy() ? 0 : downloads().size()) : screen == BATTERY ? 1 : screen == TWEAKS ? (Events.helper(this) ? 6 : 1) : screen == HOME ? apps.size() : screen == ADD ? more.size() : screen == PEOPLE ? chats.size() : screen == QUIET ? 3 : removeRow() + 1; }
 
   /** On the page of an app, calls or SMS, row 6 leads to its people. */
   boolean hasPeople() { String k = apps.get(app)[0]; return !Rule.isPerson(k) && (!k.startsWith("@") || k.equals(Events.CALL) || k.equals(Events.MISSED) || k.equals(Events.SMS)); }
@@ -518,7 +542,7 @@ public class Main extends Activity {
     if (ROWS[row] == HOME) home("");
     else if (ROWS[row] == FRONT) frontPage(0);
     else if (ROWS[row] == HELPER) helperPage(MENU);
-    else { screen = ROWS[row]; sel = 0; view.invalidate(); }
+    else { screen = ROWS[row]; sel = 0; if (screen == TWEAKS) askSpeaker(); view.invalidate(); }
   }
 
   void back() {
@@ -919,9 +943,12 @@ public class Main extends Activity {
           option(c, 3, 148, 34, "Blue light", blue ? "On" : "Off");
           boolean phones = m.headphones(), fixes = m.headphonesReady();
           option(c, 4, 182, 34, "Headphones", fixes ? phones ? "On" : "Off" : "–");
+          boolean spk = m.speaker(), brings = m.speakerReady();
+          option(c, 5, 216, 34, "Speaker", brings ? spk ? "On" : "Off" : "–");
           waits = !w.isEmpty() && !w.equals(m.wifiDone()) || m.blueFile().exists() && !(blue ? "on" : "off").equals(m.blueDone())
             || dims && m.keypadWaits() || m.soundFile().exists() && !Main.SOUND[snd].equals(m.soundDone())
-            || fixes && m.headphonesFile().exists() && !(phones ? m.headphonesDone().equals("on") || m.headphonesNeeds() : m.headphonesDone().equals("off"));
+            || fixes && m.headphonesFile().exists() && !(phones ? m.headphonesDone().equals("on") || m.headphonesNeeds() : m.headphonesDone().equals("off"))
+            || brings && m.speakerFile().exists() && !(spk ? "on" : "off").equals(m.speakerDone());
           if (m.sel == 0) {
             if (!dims) note(c, 258, "This needs the newest helper:", "choose Helper in the menu and press", "Update.");
             else if (m.keypadDone().startsWith("no")) note(c, 258, "This version of Sailfish OS lets the", "keys only be off or full.");
@@ -950,6 +977,16 @@ public class Main extends Activity {
             else if (m.headphonesNeeds()) note(c, 258, "This needs a sound server with the", "option: choose Updates in the menu", "and press OK on Sound server. Then", "tap the file in Files, Downloads,", "install it and restart the phone.");
             else if (st[0].equals("call")) note(c, 258, "A call is on. Set up once it ends.");
             else note(c, 258, "On" + (st[0].equals("set") ? " since " + st[1] : "") + ". The phone no longer offers", "the listening end, so headphones", "can only take the playing one. Until", "Off, no other device can play music", "to the phone over Bluetooth.");
+            postInvalidateDelayed(1000); // follows the helper
+          } else {
+            String[] st = m.speakerState(); String at = st[1].isEmpty() ? "" : " at " + st[1];
+            if (!brings) note(c, 258, "This needs the newest helper:", "choose Helper in the menu and press", "Update.");
+            else if (!spk) note(c, 258, "After a crash of the phone's sound", "the speaker stays silent until a", "restart: no ringtone, no tones. On:", "the helper notices and sets the", "sound up again. Costs nothing else.");
+            else if (st[0].equals("ok")) note(c, 258, "The speaker is there (looked" + at + ").", "", "Looks again when the phone's sound", "starts anew, and when this page", "is opened.");
+            else if (st[0].equals("fixed")) note(c, 258, "The phone's sound started anew" + at + ".", "Set it up again from the bottom;", "the speaker works. Players were", "started afresh.");
+            else if (st[0].equals("reset")) note(c, 258, "The speaker was gone" + at + ".", "Setting the sound card up again", "brought it back.");
+            else if (st[0].equals("failed")) note(c, 258, "The speaker was gone" + at + " and", "could not be brought back.", "Restart the phone.");
+            else note(c, 258, "On. Looks whenever the phone's", "sound starts anew, and when this", "page is opened.");
             postInvalidateDelayed(1000); // follows the helper
           }
         }

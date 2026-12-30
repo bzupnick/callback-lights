@@ -26,7 +26,7 @@ sed "s/@VERSION@/%{ver}/; s,@FRONT@,$F," %{src}/callback-lights > %{buildroot}/u
 chmod 755 %{buildroot}/usr/libexec/callback-lights
 install -Dm644 %{src}/callback-lights.service %{buildroot}/usr/lib/systemd/system/callback-lights.service
 install -Dm755 %{keys} %{buildroot}/usr/libexec/callback-lights-keys
-for u in keys cable dim; do install -Dm644 %{src}/callback-lights-$u.service %{buildroot}/usr/lib/systemd/system/callback-lights-$u.service; done
+for u in keys cable dim speaker; do install -Dm644 %{src}/callback-lights-$u.service %{buildroot}/usr/lib/systemd/system/callback-lights-$u.service; done
 install -Dm644 %{src}/lights-helper.desktop %{buildroot}/usr/share/applications/lights-helper.desktop
 install -Dm644 %{apk} %{buildroot}/usr/share/callback-lights/lights.apk
 for s in 86 108 128 172; do install -Dm644 %{src}/icons/$s.png %{buildroot}/usr/share/icons/hicolor/${s}x$s/apps/lights-helper-gear.png; done
@@ -64,7 +64,7 @@ fi
 %preun
 if [ "$1" = 0 ]; then
   systemctl disable --now callback-lights || :
-  systemctl stop callback-lights-dim || :
+  systemctl stop callback-lights-dim callback-lights-speaker || :
   /bin/sh /usr/libexec/callback-lights headphones off || :
   /bin/sh /usr/libexec/callback-lights wifi on || :
   /bin/sh /usr/libexec/callback-lights sound-auto || :
@@ -97,5 +97,6 @@ systemctl daemon-reload || :
 /usr/lib/systemd/system/callback-lights-keys.service
 /usr/lib/systemd/system/callback-lights-cable.service
 /usr/lib/systemd/system/callback-lights-dim.service
+/usr/lib/systemd/system/callback-lights-speaker.service
 /usr/share/applications/lights-helper.desktop
 /usr/share/icons/hicolor/*/apps/lights-helper-gear.png

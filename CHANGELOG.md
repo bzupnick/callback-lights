@@ -4,6 +4,11 @@ What changed in Lights, newest first. The website shows the same text: https://h
 
 To update with the helper, install the new `lights-helper.rpm`: since 1.9.4 it carries the app too. Without the helper, install the new `lights.apk`. Your settings stay.
 
+## 2.0.12 (unreleased): The speaker after a sound crash
+
+### New
+- **Speaker** on the **Tweaks** page (needs the helper), off at first. Once in a while the phone's sound server crashes and is started again, and then the speaker is silent until the phone is restarted: the new server plays nothing through it, or gets no speaker output at all, because the sound chip's program underneath still holds the old one. Every ringtone and tone is silent, while the volume looks fine. On, the helper notices the sound server or the sound chip's program start anew (a glance at /proc on each of its rounds, which costs nothing) and has a small service set the sound up again in the right order: the sound chip's program first (the phone starts it again at once), then the server after it. It waits for the speaker output, sets the sound card up again if there is none, and sends music parked on the silent output back to the speaker, now and for a minute while apps come back. Never during a call, the sound chip's program at most once a minute, and the page says what it found and when. Opening the Tweaks page with Speaker on has it look, without touching anything. A player that had music loaded keeps a link to the old server and would stay silent, so afterwards every music player is started anew from its launcher entry, and the Android side's sound program too; press play again.
+
 ## 2.0.11 (unreleased): Headphones that connect the wrong way round
 
 ### New
