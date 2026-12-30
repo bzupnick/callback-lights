@@ -116,8 +116,8 @@ route() {
 # From the type the phone gives for Bluetooth sound: 1 << 25 = can be used now.
 ready() { if [ $(($1 & 33554432)) = 0 ]; then tell bluetooth no; else tell bluetooth yes; fi; }
 
-# ---- Sound: what the Headphones tweak below uses ----
-# It talks to the user's PulseAudio.
+# ---- Sound: what Headphones and Speaker below share ----
+# Both talk to the user's PulseAudio (the Speaker one from a small service of its own).
 # the "keeping alive" mechanisms are only used during specific "sleep"s mid-command so as not to disrupt a change
 # if the lid gets closed mid-command.
 PA="user pactl"
@@ -131,6 +131,28 @@ talking() {
   modem=$(dbus-send --system --print-reply --reply-timeout=3000 --dest=org.ofono / org.ofono.Manager.GetModems 2> /dev/null | grep -o '/ril_[0-9]*' | head -n 1)
   [ -n "$modem" ] && dbus-send --system --print-reply --reply-timeout=3000 --dest=org.ofono "$modem" org.ofono.VoiceCallManager.GetCalls 2> /dev/null | grep -q 'object path'
 }
+
+# expected outputs:
+# for Bluetooth card (bluez_card.<mac>):
+#                     a2dp_sink (music mode), off (bluetooth on but not used)
+#                     headset_head_unit (), a2dp_source (possible, but rare)
+# for Speaker card (droid_card.primary):
+#                     default (normal state)
+#                     off (speaker is off)
+profile() { $PA list cards 2> /dev/null | awk -v c="$1" '$0 ~ "Name: " c { f = 1 } f' | grep -m 1 'Active Profile:' | awk '{ print $3 }'; }
+
+# Moves music from either speaker (sink.primary_output) or nothing/broken (sink.null) to the first given parameter ($1)
+music_to() {
+  sinks=$($PA list sinks short 2> /dev/null)
+  to=$(echo "$sinks" | awk -v n="$1" '$2 == n { print $1 }'); [ -n "$to" ] || return 0
+  from=$(echo "$sinks" | awk '$2 == "sink.null" || $2 == "sink.primary_output" { print $1 }')
+  $PA list sink-inputs 2> /dev/null | awk '/^Sink Input #/ { id = substr($3, 2) } /^\tSink: / { s = $2 } /media.role = "x-maemo"/ { print id, s }' |
+    while read -r id s; do [ "$s" = "$to" ] && continue; for f in $from; do [ "$s" = "$f" ] && $PA move-sink-input "$id" "$1" > /dev/null 2>&1; done; done
+  return 0
+}
+
+# send music to the speaker, unless a call is happening.
+to_speaker() { talking || music_to sink.primary_output; }
 
 # ---- Headphones: as chosen on the Tweaks page, "on" or "off" ----
 # "on" writes the option into /etc/pulse/bluez5_discover_custom.pa (the phone's own default_sailfish.pa
@@ -219,6 +241,148 @@ headphones_apply() {
   asleep
   case $word in on) headphones_say on "set $(date +%H:%M)" ;; off) headphones_say off ;; needs) headphones_say needs install ;; esac
   return 0
+}
+
+# ---- Speaker: as chosen on the Tweaks page, "on" or "off" ----
+# Once in a while PulseAudio crashes and the phone starts it again. Seen on a phone, time
+# and again: the new server plays nothing through the speaker, or gets no speaker output at all
+# ("Failed to open output stream"), until the sound chip's program is started anew as well, and
+# the server after it. Every tone is silent until then, while the volume looks fine. On, the helper
+# watches PulseAudio and the sound chip's program the way it watches lipstick: a glance at
+# /proc on each round, which costs nothing. When either starts anew, a small service puts things
+# in order: the sound chip's program is ended (the phone starts it again at once, unless it is
+# fresh already), then the server is ended and started again, so that it comes after. Then it waits
+# for the speaker output, sets the sound card up again if there is none, and sends music that was
+# parked on the silent output to the speaker, now and for a minute while apps come back. Not
+# during a call, and the sound chip's program at most once a minute. When the app asks (its
+# Tweaks page opened) the service only looks; a server that does not answer is treated the same
+# way. What it found is told as a word and the time: ok, fixed, reset, failed.
+SP=callback-lights-speaker
+speaker_on() { [ "$(head -c 2 "$A/speaker" 2> /dev/null)" = on ]; }
+speaker_setting() { if speaker_on; then tell speaker on; else tell speaker off; fi; }
+hal_pid() { ps -o pid,args 2> /dev/null | grep '[/]vendor/bin/hw/android\.hardware\.audio' | awk '{ print $1 }' | head -n 1; }
+# Each round of the watch loop. $spa and $sph: the two as last seen, empty until found.
+# A process seen before is gone and another is there: news, unless the service itself is at work.
+news() { [ -n "$1" ] && ! systemctl -q is-active $SP; }
+speaker_tick() {
+  speaker_on || { spa= sph=; return 0; }
+  why=
+  a=$(saved speaker-ask); [ "$a" = "$spasked" ] || { spasked=$a; [ -z "$a" ] || why=ask; }
+  if [ -z "$spa" ] || [ ! -d "/proc/$spa" ]; then p=$(pa_pid); [ -z "$p" ] || { ! news "$spa" || why=start; spa=$p; }; fi
+  if [ -z "$sph" ] || [ ! -d "/proc/$sph" ]; then p=$(hal_pid); [ -z "$p" ] || { ! news "$sph" || why=start; sph=$p; }; fi
+  [ -z "$why" ] || { [ $why = ask ] || : >| /run/$SP-start; systemctl start $SP; }
+  return 0
+}
+# The service. Is the speaker output there? 0 yes, 1 no, 2 nothing to judge: no PulseAudio, no
+# sound card, or the card is in a call mode, which has no outputs by design.
+speaker_there() {
+  cards=$($PA list cards 2> /dev/null) || return 2
+  dc=$(echo "$cards" | grep -o 'Name: droid_card\.[A-Za-z0-9_]*' | head -n 1 | cut -d' ' -f2); [ -n "$dc" ] || return 2
+  [ "$(profile "$dc")" = default ] || return 2
+  $PA list sinks short 2> /dev/null | grep -q module-droid-card
+}
+speaker_log() { echo "speaker: $1"; tell speaker-state "$1 $(date +%H:%M)"; }
+# Seconds since process $1 started.
+age() { set -- $(sed 's/^.*) //' /proc/$1/stat 2> /dev/null); [ -n "${20}" ] && echo $(( $(cut -d. -f1 /proc/uptime) - ${20} / 100 )); }
+# Does PulseAudio answer? 0 yes; 1 no reply in eight seconds, it hangs; 2 not there (yet).
+pa_answers() {
+  $PA info > /dev/null 2>&1 & w=$!
+  i=0; while kill -0 $w 2> /dev/null && [ $i -lt 8 ]; do sleep 1; i=$((i + 1)); done
+  if kill -0 $w 2> /dev/null; then kill $w 2> /dev/null; wait $w 2> /dev/null; return 1; fi
+  wait $w && return 0
+  return 2
+}
+# Up to twenty seconds for a server to come: a hung one (1) is not waited for.
+pa_ready() { i=0; while [ $i -lt 10 ]; do pa_answers; case $? in 0) return 0 ;; 1) return 1 ;; esac; sleep 2; i=$((i + 1)); done; return 1; }
+# Ended hard and started again by systemd (Restart=always): a hung one would not go on a plain restart.
+pa_restart() {
+  echo "speaker: starting PulseAudio anew"
+  anew=yes # the apps that were playing have lost it: see apps_anew
+  user systemctl --user kill --signal=KILL pulseaudio.service > /dev/null 2>&1
+  sleep 2; pa_ready
+}
+# The sound chip's program ended; the phone starts it again. Not one younger than a minute: that
+# one is fresh already, and it keeps a sound that keeps crashing from ending it over and over.
+hal_restart() {
+  old=$(hal_pid); [ -n "$old" ] || { echo "speaker: no sound chip's program to end"; return 1; }
+  [ "$(age $old)" -ge 60 ] 2> /dev/null || { echo "speaker: the sound chip's program is fresh, kept"; return 1; }
+  echo "speaker: ending the sound chip's program, $old"
+  kill $old 2> /dev/null
+  i=0; new=; while [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); new=$(hal_pid); [ -n "$new" ] && [ "$new" != "$old" ] && return 0; done
+  echo "speaker: the phone did not start it again"; return 1
+}
+# In order: the sound chip's program first (unless fresh, or missing), the server after it.
+sound_restart() { hal_restart || :; pa_restart; }
+# The sound card off and on again: a fresh output stream in the sound chip's program.
+card_reset() {
+  echo "speaker: setting up the sound card again"
+  $PA set-card-profile "$dc" off > /dev/null 2>&1; sleep 2
+  $PA set-card-profile "$dc" default > /dev/null 2>&1; sleep 3
+}
+# Is the speaker output there, with a little patience? 0 yes, 1 no, 2 nothing to judge.
+output_comes() { for w in 0 5 10 15; do sleep $w; speaker_there; r=$?; [ $r = 1 ] || return $r; done; return 1; }
+# Not during a call: the sound chip's program carries it. Waited out, however long it takes.
+no_call() { while talking; do asleep; sleep 30; awake 150; done; }
+
+# After PulseAudio started anew: the apps. A player with music loaded keeps a pipe to the server and
+# learns that it is gone only when it plays next: silence, and Play does nothing. Nothing outside the
+# app can mend that pipe. A crash is rare, so simple beats clever: every music player announced on the
+# session bus (MPRIS) is ended and started again from its launcher entry, whatever it was doing, and
+# the Android side's sound program is ended too (Android starts it, and its apps' sound, anew at once).
+BUS="user dbus-send --session --print-reply --reply-timeout=3000"
+players() { $BUS --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames 2> /dev/null | grep -o 'org\.mpris\.MediaPlayer2\.[A-Za-z0-9_.-]*'; }
+player_entry() { $BUS --dest=$1 /org/mpris/MediaPlayer2 org.freedesktop.DBus.Properties.Get string:org.mpris.MediaPlayer2 string:DesktopEntry 2> /dev/null | grep -o '"[^"]*"' | tr -d '"' | head -n 1; }
+player_pid() { $BUS --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetConnectionUnixProcessID string:$1 2> /dev/null | grep -o 'uint32 [0-9]*' | cut -d' ' -f2; }
+parent() { sed -n 's/^PPid:[[:space:]]*//p' /proc/$1/status 2> /dev/null; }
+# Apps live in a sandbox (firejail): the outermost of those gets TERM and ends the app with it.
+end_app() { p=$1; while :; do pp=$(parent $p); [ "$(cat /proc/$pp/comm 2> /dev/null)" = firejail ] || break; p=$pp; done; kill $p 2> /dev/null; }
+# Launcher entry $1 started as from its icon, under the user's session (systemd-run keeps it tidy).
+launch() { e=$(sed -n 's/^Exec=//p' "/usr/share/applications/$1.desktop" 2> /dev/null | head -n 1 | sed 's/ %[a-zA-Z]//g'); [ -n "$e" ] && user systemd-run --user --quiet --collect --unit="callback-lights-$1-$$" $e > /dev/null 2>&1; }
+players_anew() {
+  for n in $(players); do
+    e=$(player_entry $n); p=$(player_pid $n)
+    echo "speaker: starting ${e:-$n} anew"
+    [ -z "$p" ] || end_app $p
+    i=0; while [ $i -lt 10 ] && [ -n "$(player_pid $n)" ]; do sleep 1; i=$((i + 1)); done
+    [ -z "$e" ] || launch $e
+  done
+}
+android_sound_anew() {
+  p=$(ps -o pid,args 2> /dev/null | grep '[/]system/bin/hw/android\.hardware\.audio\.service' | awk '{ print $1 }' | head -n 1)
+  [ -z "$p" ] || { echo "speaker: ending the Android side's sound program, $p"; kill $p 2> /dev/null; }
+}
+apps_anew() { [ -z "$anew" ] || { android_sound_anew; players_anew; }; }
+# Done, and well: music off the silent output, the apps that were playing started anew, and for a
+# minute music is kept off the silent output while apps come back with new streams.
+speaker_done() {
+  to_speaker
+  speaker_log "$1"
+  apps_anew
+  asleep
+  $PA subscribe | while read -r l; do case $l in *" on sink"*) to_speaker ;; esac; done &
+  sleep 60
+  exit 0 # systemd ends what is left of the watch
+}
+speaker_fail() { echo "speaker: $1"; speaker_log failed; asleep; exit 0; }
+speaker_quiet() { asleep; exit 0; } # nothing to do, or nothing to judge
+speaker_watch() {
+  LOCK=$SP
+  trap speaker_quiet TERM INT
+  why=look; [ ! -e /run/$SP-start ] || { why=start; rm -f /run/$SP-start; }
+  awake 150
+  no_call
+  # A start: the sound chip's program and the server, in order. A look: the server must at least answer.
+  if [ $why = start ]; then sound_restart; else pa_ready || sound_restart; fi || speaker_fail "PulseAudio does not come back"
+  output_comes; r=$?
+  [ $r = 2 ] && speaker_quiet
+  [ $r = 0 ] && { [ $why = start ] && speaker_done fixed; speaker_log ok; speaker_quiet; }
+  # Gone. Looked at again once no call is on.
+  no_call
+  speaker_there; [ $? = 1 ] || speaker_quiet
+  echo "speaker: the speaker output is gone"
+  card_reset; speaker_there; [ $? = 1 ] || speaker_done reset
+  hal_restart && pa_restart && output_comes && speaker_done fixed
+  speaker_fail "the speaker output stays gone"
 }
 
 # ---- Front screen: as chosen on its page in the app ----
@@ -386,7 +550,9 @@ saved() { head -c 20000 "$A/$1" 2> /dev/null; }
 watch() {
   bell= pipe= isold= showlast=start
   rm -f $BELL; mkfifo -m 600 $BELL && exec 3<> $BELL && pipe=yes
-  last= asked= bluelast= soundlast=start frontlast=start keypadlast=start hplast=start hp_said=
+  last= asked= bluelast= soundlast=start frontlast=start keypadlast=start hplast=start hp_said= splast=start
+  # PulseAudio and the sound chip's program as they are now, and the app's last ask: only changes from here are news.
+  spa=$(pa_pid) sph=$(hal_pid) spasked=$(saved speaker-ask)
   shown= home= asks= start1= start2= start3=
   [ -e /home/.appsupport ] || keypad
   # Early after a restart the battery reads -1 for a while: wait for it, a minute at most.
@@ -415,6 +581,9 @@ watch() {
     [ "$k" != "$keypadlast" ] && keypad && keypadlast=$k
     h=$(saved headphones)
     if [ "$h" != "$hplast" ] || { [ -d "$D" ] && [ ! -e "$D/headphones" ]; }; then [ -e "$D/headphones" ] || hp_said=; headphones_apply && hplast=$h; fi
+    s=$(saved speaker)
+    if [ "$s" != "$splast" ] || { [ -d "$D" ] && [ ! -e "$D/speaker" ]; }; then splast=$s; speaker_setting; fi
+    speaker_tick
     f=$(saved front)
     if [ "$f" != "$frontlast" ] || { [ -d "$D" ] && [ ! -e "$D/front" ]; }; then front && frontlast=$f; fi
     w=$(saved show)
@@ -478,6 +647,7 @@ parse() {
 [ "$1" = wifi ] && { wifi "$2"; exit; }
 [ "$1" = cable ] && { cable; exit; }
 [ "$1" = headphones ] && { headphones_apply "$2"; exit 0; }
+[ "$1" = speaker ] && { speaker_watch; exit; }
 [ "$1" = sound-auto ] && { $R Prefer suu speaker 1 0; $R Prefer suu bluetootha2dp 145 0; exit 0; } > /dev/null 2>&1
 watch &
 S="type='signal',interface='com.nokia.mce.signal',member="

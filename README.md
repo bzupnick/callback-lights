@@ -25,7 +25,7 @@ Only an optional extra, the *helper*, runs with root rights. It is one more file
 | Turns off the phone's own blue light for chat messages (can be turned back on) | – | ✅ |
 | Front screen: clock, music, weather, messages and calls in retro dots | – | ✅ |
 | Battery: how long it lasts, what uses it, temperature | level and draw only | ✅ |
-| Tweaks: brightness of the keypad light, sound out (speaker or Bluetooth), IPv6 off on Wi-Fi, phone's blue light, headphones that connect the wrong way round | – | ✅ |
+| Tweaks: brightness of the keypad light, sound out (speaker or Bluetooth), IPv6 off on Wi-Fi, phone's blue light, headphones that connect the wrong way round, the speaker after a sound crash | – | ✅ |
 | **Runs with root rights** | **No** | **Yes** |
 
 Without the helper those six rows simply don't appear in Notifications, and the phone's own lights for them keep working as before.
@@ -41,7 +41,7 @@ Without the helper those six rows simply don't appear in Notifications, and the 
 - Quiet hours
 - Front screen, with the helper: clock, music, weather, messages and calls in retro dots on the outer screen (see [Front screen](#front-screen))
 - Battery: level, draw, charging power and temperature; with the helper also how long it lasts and what wakes the phone
-- Tweaks, with the helper: make the keypad light weaker (see [Keypad light](#keypad-light)), send sound to the speaker or Bluetooth when it gets stuck (see [Sound out](#sound-out)), turn IPv6 off on Wi-Fi (see [Battery](#battery)), bring back the phone's own blue light, turn a Bluetooth music link around when headphones set it up the wrong way (see [Headphones](#headphones))
+- Tweaks, with the helper: make the keypad light weaker (see [Keypad light](#keypad-light)), send sound to the speaker or Bluetooth when it gets stuck (see [Sound out](#sound-out)), turn IPv6 off on Wi-Fi (see [Battery](#battery)), bring back the phone's own blue light, turn a Bluetooth music link around when headphones set it up the wrong way (see [Headphones](#headphones)), or bring the speaker back after a crash of the phone's sound (see [Speaker](#speaker))
 - Updates: off unless you turn it on; then it tells you when a new version is out
 - Works entirely from the keypad
 
@@ -136,6 +136,7 @@ Remove **Lights helper** from the phone's app grid, like any other app. The phon
 - only if you choose it on the Tweaks page: turns IPv6 off for your Wi-Fi networks. Removing the helper turns it back on for the networks in range
 - only if you choose it on the Tweaks page: turns the phone's own blue light for chats back on, or asks the phone to prefer the speaker or Bluetooth for sound. Removing the helper lets the phone decide again
 - only if you choose it on the Tweaks page: writes one line into `/etc/pulse/bluez5_discover_custom.pa`, so that the (patched) sound server stops offering the listening end of the Bluetooth music link, and loads its Bluetooth module anew (see [Headphones](#headphones)). Removing the helper removes the file and loads the module as the phone would
+- only if you choose it on the Tweaks page: watches the sound server's and the sound chip's process on each of its rounds (a look at /proc), and when one starts anew runs a short service that checks the speaker output and, if it is gone, resets the sound card or ends the sound chip's program so that the phone starts it again (see [Speaker](#speaker))
 - only if you choose it on the Tweaks page: turns the phone's own **Keypad backlight** setting on or off, and runs a small program that makes that light weaker while it is on. The brightness is kept in `/var/lib/callback-lights` too, so that it is right already where you type the first password after a restart. Removing the helper stops the program, and the light is at full again
 
 ## Front screen
@@ -196,6 +197,14 @@ The phone offers its listening end so that another device can play music *to* it
 It needs the helper and the patched sound server. Without the latter the page says so, and the **Updates** page offers it as `lights-pulseaudio.rpm` (install it like the helper: tap the file in Files, Downloads), then restart the phone. The file is written so that a sound server without the option (Jolla's own, which a Sailfish OS update puts back) comes to no harm: it holds the line with the option and the phone's own line, and whichever the server accepts loads, the other is refused. The helper also removes the file as soon as it finds such a server, so that the page can say what is missing, and removing the helper removes it too.
 
 The separate [Headphone Fixer](https://github.com/bzupnick/sailfish-headphonefixer) app watched the sound server and turned a backwards link around after the fact; the option in the sound server makes the backwards link impossible instead. Tested with the Soundcore Space A40; a car radio has not been tried.
+
+## Speaker
+
+Once in a while the phone's sound server crashes. The phone starts it again within a second, and then the speaker is silent until the phone is restarted: the new server either plays nothing through it, or gets no speaker output at all (in the phone's logs `droid-util.c` says `Failed to open output stream`). The sound chip's program underneath still holds the old server's stream, and only a fresh one of those, with the server started after it, plays again. Meanwhile every ringtone, message tone and alarm is silent, while the volume settings look perfectly normal. You find out when you miss a call.
+
+**Tweaks**, **Speaker** fixes that. It is **Off** at first. **On**: the helper watches the sound server's and the sound chip's process the way it already watches the phone's home screen, a glance at `/proc` on each of its rounds, which costs nothing. When either starts anew, a small service sets the sound up again in the right order: it ends the sound chip's program, which the phone starts again at once (unless it is fresh already), and then ends and starts the server, so that it comes after. Then it waits for the speaker output, a few times over half a minute, sets the sound card up again if there is none, and sends music that was parked on the phone's silent output back to the speaker, now and for a minute while apps come back with new streams. The page says what it found and when: set up again, or gone for good, in which case the phone wants a restart. Opening the Tweaks page with Speaker on has it look too, without touching anything.
+
+It never acts during a call, and it ends the sound chip's program at most once a minute, so a sound that keeps crashing cannot have it ended over and over. A player that had music loaded when the sound server went keeps a link to the old server and only finds out when it next plays: silence, and Play does nothing. Nothing on the phone can rebuild that link from outside, so after setting the sound up the service starts every music player anew, from its own launcher entry, and ends the Android side's sound program, which Android starts again at once together with its apps' sound. A player comes back on its front page; press play again. It needs the helper. It replaces the speaker watchdog of the separate [Headphone Fixer](https://github.com/bzupnick/sailfish-headphonefixer) app, which needed a permanent watcher, a 20-second check and a root path unit; this runs only when something started anew. Found and tested on a Callback 8020 by restarting the sound server and the sound chip's program by hand, each alone and both together.
 
 ## Keypad light
 
