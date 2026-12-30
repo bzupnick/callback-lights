@@ -1,0 +1,10 @@
+# Started by the helper when the sound server or the sound chip's program starts anew (or the app asks),
+# while Speaker is on in the Lights app: looks whether the speaker output is there and brings it back if
+# not. Ends by itself. Nothing under /home is needed to start it.
+[Unit]
+Description=Speaker check for the Lights app
+
+[Service]
+ExecStart=/bin/sh /usr/libexec/callback-lights speaker
+# However it ended: the phone may sleep again.
+ExecStopPost=-/bin/sh -c 'echo callback-lights-speaker > /sys/power/wake_unlock'
