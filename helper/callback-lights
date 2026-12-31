@@ -138,11 +138,13 @@ talking() {
 # and loads the module anew in the running server; "off" removes the file and loads the module as the
 # phone would. The reload lets go of the connected music devices, so they are connected again
 # afterwards, not during a call.
-# A sound server without the option (stock, or after an OS update put stock back) must never see the
-# file: it rejects an argument it does not know, the module fails to load, and as that line of the
-# configuration sits in a .fail region the server does not start at all: no sound. So the file exists
-# only while the installed server knows the option, which is checked at every start and every change
-# of the setting.
+# The file is written so that a sound server without the option (stock, or after an OS update put
+# stock back) comes to no harm: it holds the line with the option and the phone's own line, between
+# .nofail and .fail, so one of the two loads and the other is refused (the module loads once only).
+# Without that a refused line would stop the server from starting at all, that part of the phone's
+# configuration being under .fail. The helper still keeps the file only while the installed server
+# knows the option, checked at every start and every change of the setting, so that the page can say
+# what is missing.
 # What the app is told: "headphones" on, off or needs (on wanted, but no server with the option), and
 # "headphones-state": install (get the package), restart (installed, the running server is still the old
 # one), call (set up once the call ends), set HH:MM (done; music devices were connected again).
@@ -169,6 +171,12 @@ pa_pid() { for p in $(pidof pulseaudio); do [ "$(stat -c %U /proc/$p 2> /dev/nul
 pa_replaced() { p=$(pa_pid); [ -n "$p" ] && case "$(readlink /proc/$p/exe 2> /dev/null)" in *"(deleted)") true ;; *) false ;; esac; }
 # The arguments the phone itself loads the module with, from its own configuration.
 bt_module_args() { a=$(sed -n 's/^[[:space:]]*load-module module-bluez5-discover[[:space:]]*\(.*\)$/\1/p' /etc/pulse/default_sailfish.pa 2> /dev/null | head -n 1); echo "${a:-headset=droid enable_msbc=false}"; }
+# The file: the line with the option, then the phone's own line, one of which loads.
+hp_file() {
+  a=$(bt_module_args)
+  printf '%s\n' "# Made by the Lights helper (Headphones tweak). One of the two lines loads, the other is refused." \
+    .nofail "load-module module-bluez5-discover $a enable_a2dp_source=false" "load-module module-bluez5-discover $a" .fail
+}
 
 # What the app is told, once per change: "headphones" on, off or needs, and the state word after it.
 headphones_say() { [ "$1 $2" = "$hp_said" ] && return 0; hp_said="$1 $2"; tell headphones "$1"; [ -z "$2" ] || { echo "headphones: $2"; tell headphones-state "$2"; }; }
@@ -182,19 +190,22 @@ headphones_apply() {
     want=yes word=on
   fi
   if [ $want = yes ]; then
-    line="load-module module-bluez5-discover $(bt_module_args) enable_a2dp_source=false"
-    [ "$(cat $HPF 2> /dev/null)" = "$line" ] || { rm -f $HPF; echo "$line" > $HPF; }
+    [ "$(cat $HPF 2> /dev/null)" = "$(hp_file)" ] || { rm -f $HPF; hp_file > $HPF; echo "headphones: $HPF written"; }
     pa_replaced && { headphones_say needs restart; return 1; } # the file is right for the server that comes then
-  else rm -f $HPF; fi
+  elif [ -e $HPF ]; then rm -f $HPF; echo "headphones: $HPF removed"; fi
   # The running server: its module, and whether it was loaded with the option.
-  mods=$($PA list modules short 2> /dev/null) || { headphones_say $word; return 0; } # no server to ask: it reads the file when it starts
+  if ! mods=$($PA list modules short 2> /dev/null); then
+    echo "headphones: the sound server does not answer; it reads the file when it starts"
+    headphones_say $word; return 0
+  fi
   m=$(echo "$mods" | awk '$2 == "module-bluez5-discover" { print $1; exit }')
   case "$(echo "$mods" | awk '$2 == "module-bluez5-discover"')" in *enable_a2dp_source=false*) has=yes ;; *) has=no ;; esac
   [ -n "$m" ] && [ $has = $want ] && { headphones_say $word; return 0; }
   talking && { headphones_say $word call; return 1; } # the reload would end a device's call link
   LOCK=$HP; awake 60
-  [ -z "$m" ] || $PA unload-module "$m" > /dev/null 2>&1
   args=$(bt_module_args); [ $want = no ] || args="$args enable_a2dp_source=false"
+  echo "headphones: loading the Bluetooth module anew, $word"
+  [ -z "$m" ] || $PA unload-module "$m" > /dev/null 2>&1
   if ! $PA load-module module-bluez5-discover $args > /dev/null 2>&1; then
     echo "headphones: the sound server would not load the Bluetooth module with '$args'"
     if [ $want = yes ]; then rm -f $HPF; $PA load-module module-bluez5-discover $(bt_module_args) > /dev/null 2>&1; word=needs; fi
