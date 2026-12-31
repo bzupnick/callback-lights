@@ -11,7 +11,7 @@ var WORDS = {
         "days": ["Ne", "Po", "Út", "St", "Čt", "Pá", "So"],
         "NO SIM": "BEZ SIM", "NEW": "NOVÉ", "HIDDEN": "SKRYTÉ", "MUSIC": "HUDBA", "ALARM": "BUDÍK", "SNOOZE": "ODLOŽENO",
         "New message": "Nová zpráva", "New messages": "Nové zprávy", "Missed call": "Zmeškaný hovor", "Missed calls": "Zmeškané hovory", "Incoming call": "Příchozí hovor",
-        "CLEAR?": "SMAZAT?", "CLEARED": "SMAZÁNO", "YES": "ANO", "NO": "NE", "HERE": "TADY", "GROUP": "SKUPINA",
+        "CLEAR?": "SMAZAT?", "CLEARED": "SMAZÁNO", "YES": "ANO", "NO": "NE", "HERE": "TADY", "GROUP": "SKUPINA", "HAPPY": "ŠŤASTNÝ", "NEW YEAR": "NOVÝ ROK",
         "NOW": "TEĎ", "# MIN AGO": "# MIN", "# H AGO": "# H", "# D AGO": "# D"
     }
 }

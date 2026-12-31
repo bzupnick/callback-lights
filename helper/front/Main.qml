@@ -6,6 +6,7 @@
 // On a message or a missed call volume down asks CLEAR?, and once more takes it away for good.
 // While music plays its page comes first, and there a short press changes the song, a long one the page. Or, as
 // chosen in the app: a short press changes the volume, a long one the page. Or no such page.
+// All of 1 January a greeting comes before the clock, and at midnight it lights the shut phone once by itself.
 import QtQuick 2.6
 import Nemo.Time 1.0
 import org.nemomobile.systemsettings 1.0
@@ -38,6 +39,7 @@ Rectangle {
     readonly property var pages: {
         var p = news.slice(0, mostNews).map(withText)
         if (music) p.unshift({ source: "DotsMusic.qml" })
+        if (wish !== "off" && (newYear || rehearsing)) p.push({ source: "DotsNewYear.qml", id: "new year", wish: wish, year: year })
         if (charging) p.push({ source: "DotsCharge.qml" })
         if (low) p.push({ source: "DotsBattery.qml" })
         p.push({ source: "Dots.qml" })
@@ -102,11 +104,13 @@ Rectangle {
     onRingingChanged: { begin(); if (ringing) relight(); else if (!appCall) letTen() }       // what we asked for as the phone was opened must not outlast the call
     onIndexChanged: { current = pageId(index); begin() }
     onLitChanged: {
+        season()
         if (!lit) {
+            rehearsing = false
             darkSince = Date.now()
             finish()
             handled = false
-            if (aimAlarm) first = 0         // seen: the next lighting begins with the clock
+            if (aimAlarm || aimWish) first = 0      // seen: the next lighting begins with the clock
             drop()
             if (appCall) { holdCall(); return }
             if (darkSince - arrived < 3000) { stay(); return }          // it went off because of the news: no
@@ -194,6 +198,60 @@ Rectangle {
         remains = ms > 0 && ms < 12000 ? Math.min(10, Math.ceil(ms / 1000)) : 0       // else an old one, or the clock was set
     }
     Timer { interval: 100; repeat: true; running: root.remains > 0; onTriggered: root.countDown() }
+
+    // ---------- a new year ----------
+
+    // Chosen in the app: which greeting, or off. Nothing yet: the first one. It is there from midnight to midnight by the
+    // phone's own clock, which knows where the phone is.
+    ConfigurationValue { id: greetings; key: "/apps/lights-cover/newyear"; defaultValue: "" }
+    readonly property string wish: greetings.value || "fireworks"
+    property bool newYear: false
+    property int year: 0
+    property bool rehearsing: false     // chosen in the app just now, on any day: until the cover is dark again
+    function season() {
+        if (Date.timeZoneUpdated) Date.timeZoneUpdated()
+        var d = new Date()
+        newYear = d.getMonth() === 0 && d.getDate() === 1
+        year = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 40).getFullYear()       // in December the one to come
+        eveOf()
+    }
+    onWishChanged: if (started) season()
+    function toMidnight() { return new Date(new Date().getFullYear() + 1, 0, 1).getTime() - Date.now() }
+    // The shut phone sleeps. So in the last days it is asked to wake up a little before midnight, and stays up until then.
+    // How the phone's job works (its own source, nemo-keepalive): it takes a new time only after it was stopped, which it
+    // does a moment later; once it went off it keeps the phone awake until it is stopped; and with both times the same it
+    // goes off at a round number of them, not after them. In parts of ten hours, should it count no further
+    function eveOf() {
+        var left = toMidnight()
+        eve.enabled = false
+        if (left > 3 * 86400000 || wish === "off") { strike.stop(); plan.stop(); return }
+        if (left <= 75000) { plan.stop(); strike.interval = Math.max(1, left); strike.restart(); return }
+        strike.stop()
+        plan.restart()
+    }
+    BackgroundJob { id: eve; frequency: BackgroundJob.Range; onTriggered: root.eveOf() }
+    Timer {
+        id: plan; interval: 50; repeat: true        // once to ask, once more so that it is asked before the phone may sleep
+        onTriggered: {
+            if (eve.enabled) { stop(); return }
+            eve.minimumWait = Math.max(1, Math.min(Math.floor(root.toMidnight() / 1000) - 60, 36000))
+            eve.maximumWait = eve.minimumWait + 40
+            eve.enabled = true
+        }
+    }
+    KeepAlive { enabled: strike.running || plan.running }
+    Timer { id: strike; onTriggered: if (root.toMidnight() < 80000) { interval = 200; restart() } else { root.season(); if (root.newYear) root.midnight() } }      // it may come a moment early
+    // Once, also in quiet hours, as it makes no sound; not if the phone is not to be disturbed
+    function midnight() {
+        if (!shut || busy || alarmState > 0 || wish === "off" || disturb.value) return
+        drop()
+        aimAlarm = false
+        aimWish = true
+        arrived = touched = first = Date.now()
+        toWeather()
+        begin()
+        stay()
+    }
 
     // ---------- into the message ----------
 
@@ -695,7 +753,7 @@ Rectangle {
     }
     Timer { id: refresh; interval: 50; onTriggered: root.collect() }
     // What was kept from before the phone was started is not announced as a change
-    Component.onCompleted: { D.setTwelve(clock.value === "12"); D.setLanguage(language.value || "en"); shownFor = show.value; started = true; here(); refresh.restart() }
+    Component.onCompleted: { D.setTwelve(clock.value === "12"); D.setLanguage(language.value || "en"); shownFor = show.value; started = true; here(); season(); refresh.restart() }
 
     // An app that calls, by the form of its notice: 1 = it rings, 2 = being talked, 3 = missed (the phone's own too)
     function calling(o) {
@@ -1099,7 +1157,8 @@ Rectangle {
     Timer { id: again; interval: 3000; onTriggered: if (root.lit || !root.shut) root.ask() }
 
     // While the weather is being chosen in the app there is a number here, a new one each time. Closing the
-    // phone then shows the city chosen, once; after that the cover starts with the clock again.
+    // phone then shows the city chosen, once; after that the cover starts with the clock again. With an n
+    // before it: the greeting for the new year.
     ConfigurationValue { id: show; key: "/apps/lights-cover/show"; defaultValue: ""; onValueChanged: { if (Date.now() - shutAt < 4000) root.closed(); root.chosen() } }
     property string shownFor: "-"       // the number it was done for; "-": the page was not there yet
     property double shutAt: 0
@@ -1110,15 +1169,18 @@ Rectangle {
         alarmSet = 0
         if (city) shownFor = show.value
         aimAlarm = alarm
+        aimWish = !alarm && String(show.value).charAt(0) === "n"
+        if (aimWish) { season(); rehearsing = true }
         first = Date.now()
         toWeather()
     }
-    property bool aimAlarm: false      // what is shown first: the alarm just put on, else the city
+    property bool aimAlarm: false      // what is shown first: the alarm just put on, else the greeting, else the city
+    property bool aimWish: false
     function toWeather() {
         if (!first || !shut || !lit || greeting) return
         if (Date.now() - first > 12000) { first = 0; return }
         for (var i = 0; i < pages.length; i++)
-            if (aimAlarm ? pages[i].source === "DotsAlarm.qml" : pages[i].id === "weather " + (isHere(place.value) ? town : place.value)) index = i
+            if (aimAlarm ? pages[i].source === "DotsAlarm.qml" : aimWish ? pages[i].id === "new year" : pages[i].id === "weather " + (isHere(place.value) ? town : place.value)) index = i
     }
 
     // ---------- the page ----------
@@ -1190,7 +1252,7 @@ Rectangle {
         width: 128; height: 160
         x: root.shift <= 128 ? -root.shift : 256 - root.shift
         Repeater {
-            model: ["Dots", "DotsCharge", "DotsMusic", "DotsWeather", "DotsMessage", "DotsText", "DotsMissed", "DotsBattery", "DotsCall", "DotsAlarm", "DotsTry"]
+            model: ["Dots", "DotsCharge", "DotsMusic", "DotsWeather", "DotsMessage", "DotsText", "DotsMissed", "DotsBattery", "DotsCall", "DotsAlarm", "DotsTry", "DotsNewYear"]
             Loader {
                 id: view
                 readonly property bool on: root.page.source === source_
@@ -1208,6 +1270,8 @@ Rectangle {
                         item.seconds = p.seconds
                     } else if (item.weather !== undefined) {
                         item.weather = p.weather
+                    } else if (item.wish !== undefined) {
+                        item.wish = p.wish; item.year = p.year
                     } else if (item.letter !== undefined) {
                         item.tint = p.tint || "#ffffff"
                         item.app = p.sms ? "" : p.app || ""

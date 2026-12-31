@@ -4,6 +4,13 @@ What changed in Lights, newest first. The website shows the same text: https://h
 
 To update with the helper, install the new `lights-helper.rpm`: since 1.9.4 it carries the app too. Without the helper, install the new `lights.apk`. Your settings stay.
 
+## 2.3.4 (2026-12-31): Happy New Year
+
+### New
+- **A New Year greeting on the front screen**: when your clock strikes midnight, the closed phone lights up and wishes you a happy new year in moving retro dots. For 24 hours it is the first page when nothing new is waiting; a volume key goes on to the clock. Pick one of seven, or Off, in the first row of the **Front screen** page: Fireworks, Glasses, Confetti, Fireplace, Cat, Snowy house or Cocoa. Close the phone while you are on that row to see it right away. The row is there on 31 December and 1 January only. At midnight it lights up in quiet hours too, but not while the phone is set to Do not disturb. This needs the helper, with the front screen turned on.
+
+<img src="docs/new-year.png" width="560" alt="Seven New Year greetings in retro dots, all with 2027 and HAPPY NEW YEAR: fireworks, two glasses, confetti, a fireplace, a cat at the window, a house in the snow and a cup of cocoa">
+
 ## 2.3.3 (2026-12-31): Alarms first
 
 ### Fixed

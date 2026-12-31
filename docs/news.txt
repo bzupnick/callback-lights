@@ -1,3 +1,4 @@
+2.3.4 Happy New Year
 2.3.3 Alarms first
 2.3.2 Groups named with an emoji, and 24 new emojis
 2.3.1 Straight into the chat

@@ -78,7 +78,7 @@ There are two files. Most people need only the first.
 
 **For one person:** open the app in the list (or Calls, Missed call or SMS, with the helper), choose **Add a person**, allow contacts and pick who it is. Type the name on the keypad to search, as in an old text message (6 is M, 6 twice is N), or use left and right to jump from letter to letter. They start with the lights of that row, and then you change the colours. Everyone else keeps the usual ones. Groups, and people who are not in your contacts, are offered once they have written to you.
 
-Quiet hours are on from 23:00 to 07:00 until you change them, so the lights stay off at night. A new message does not light the front screen then either. Calls and alarms still do.
+Quiet hours are on from 23:00 to 07:00 until you change them, so the lights stay off at night. A new message does not light the front screen then either. Calls and alarms still do, and so does the greeting at midnight on New Year.
 
 **Exceptions** on the Quiet hours page are apps that light up then too. Press OK on it, choose **Add an app**, and take one off again with **Remove**. With the helper you can choose calls, missed calls and SMS as well, and the front screen lights up for all of these, whatever kind of app it is, unless **New message** is set to stay dark or the phone to **Do not disturb**. Lights only turns on lights: the sound is set in the phone. What stays for as long as an app runs does not light up, here or by day.
 
@@ -170,6 +170,10 @@ In Lights you choose:
 - **Signal, Wi-Fi**: the signs above the clock, shown or hidden. Hidden leaves the date, the time and the battery, and the front screen then does not look at the network at all
 - **Music**: on its page the volume keys change the song, or the volume, which the page then shows all the time. Held, they turn the page, and on a dark screen the first press only lights it. Hidden: no page for music, and the volume keys turn the pages. The volume goes no higher than the level from which the phone warns about loud music, until you have accepted that warning on the open phone
 - **Weather**: up to three cities, or off. Left and right on that row pick the city that shows first, OK adds and removes cities. **My location**, the first choice under Add a city, is the town nearest to wherever the phone is, with a small pin beside its name; it needs **Location** turned on in the phone's settings. Close the phone while you are on that row and the front screen starts with that city; after that it starts with the clock again. The page after the clock is the next alarm, if one is set, and then come the cities. An alarm set within the last minute shows first, once
+
+**New Year**: on 31 December and 1 January there is one more row, the first one, **NEW YEAR**, with seven greetings to choose from, or Off. When the phone's clock strikes midnight, wherever you are, the closed phone lights up for about ten seconds with the one you chose, and for 24 hours it is the first page when no message is waiting. It lights up in quiet hours too, but not while the phone is set to **Do not disturb**, in a call or while an alarm rings. Close the phone while you are on that row to see it right away.
+
+<img src="docs/new-year.png" width="560" alt="Seven New Year greetings in retro dots, all with 2027 and HAPPY NEW YEAR: fireworks, two glasses, confetti, a fireplace, a cat at the window, a house in the snow and a cup of cocoa">
 
 What Android itself keeps silent, such as a muted chat, does not show there, and neither does what stays for as long as an app runs, such as a VPN. The lights leave those out too.
 

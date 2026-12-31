@@ -157,7 +157,7 @@ front() {
     tell front "old $id"
   elif [ "$(choice view)" = on ] && [ "$(cat "$D/front" 2> /dev/null)" != "failed $id" ]; then
     # What was chosen, all at once: the page may be about to show it.
-    { echo "[/]"; for k in signal apps names text message open music language quiet except place places; do echo "$k=\"$(choice $k)\""; done; } | conf load $OURS/ || return
+    { echo "[/]"; for k in signal apps names text message open music newyear language quiet except place places; do echo "$k=\"$(choice $k)\""; done; } | conf load $OURS/ || return
     # Its two small programs: the volume keys while the phone is shut, and the charger's cable.
     systemctl start callback-lights-keys callback-lights-cable
     # Someone may have a page of their own there: kept, to be put back.
@@ -186,8 +186,9 @@ located() {
   while IFS= read -r x; do [ "$x" = enabled=true ] && l=on; done 2> /dev/null < /etc/location/location.conf
   [ $l = "$location" ] || { tell location $l && conf write $OURS/location "\"$l\"" && location=$l; }
 }
-# The weather is being chosen in the app right now: the page starts with it when the phone is closed.
-show() { [ -n "$shown" ] && conf write $OURS/show "\"$(head -c 20 "$A/show" 2> /dev/null | tr -dc 0-9)\""; }
+# The weather, or with an n the greeting for the new year, is being chosen in the app right now: the page starts
+# with it when the phone is closed.
+show() { [ -n "$shown" ] && conf write $OURS/show "\"$(head -c 20 "$A/show" 2> /dev/null | tr -dc 0-9n)\""; }
 # Before these versions the phone's system can show no page but its own there: it needs an update first.
 # Looked up once: an update comes with a restart.
 old() { [ -n "$isold" ] || { if older; then isold=yes; else isold=no; fi; }; [ $isold = yes ]; }

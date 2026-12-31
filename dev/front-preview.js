@@ -5,7 +5,7 @@
 const fs = require('fs'), zlib = require('zlib'), path = require('path');
 const root = path.join(__dirname, '..'), out = path.join(root, 'assets/front');
 const D = new Function(fs.readFileSync(path.join(root, 'helper/front/Draw.js'), 'utf8').replace('.pragma library', '') +
-  ';return { EMOJI, WORDS, ago, textLines, textPage, tr, news, newsLines, face, board, dotsMid, bigClock, weather, word, setLanguage, music, musicLines, alarm, clear, clearLines, dots, dot, wide, clock, glow, BIG, BOLT, YELLOW, SMALL, WHITE, BLUE, LOW, GREEN }')();
+  ';return { EMOJI, WORDS, ago, textLines, textPage, tr, news, newsLines, face, board, dotsMid, bigClock, weather, word, setLanguage, music, musicLines, alarm, clear, clearLines, dots, dot, wide, clock, glow, BIG, BOLT, YELLOW, SMALL, WHITE, BLUE, LOW, GREEN, fineOn, WARM, CORAL }')();
 
 function png(file, w, h, at) { // at(x, y) = colour as 0xRRGGBB, or -1 for none
   const seen = new Map(), rows = Buffer.alloc((w + 1) * h);
@@ -35,6 +35,7 @@ function pixels(draw) {
   } });
   return px;
 }
+const N = new Function('D', fs.readFileSync(path.join(root, 'helper/front/NewYear.js'), 'utf8').replace(/^\.(pragma|import).*$/gm, '') + ';return { paint, KINDS }')(D);
 function page(name, draw) { const px = pixels(draw); png(path.join(out, name + '.png'), 128, 160, (x, y) => px[y * 128 + x]); }
 
 fs.mkdirSync(out, { recursive: true });
@@ -60,6 +61,10 @@ page('charge', c => { // as in DotsCharge.qml
 });
 page('hidden', message('New messages', 'WhatsApp', '#22c55e', '3'));
 page('news', message(NEWS, NEWS, '#a8a8a8', ''));
+// The greetings of 1 January, each at a good moment; the year is the one that comes
+const MOMENT = { fireworks: 8.05, glasses: 0.72, confetti: 4.6, fireplace: 3.2, cat: 3.5, house: 2.6, cocoa: 5 }, YEAR = 2027;
+const greeting = kind => c => N.paint(c, kind, MOMENT[kind], YEAR, true);
+for (const kind of N.KINDS) page('newyear-' + kind, greeting(kind));
 page('weather', c => D.weather(c, { city: '', now: 8, code: 3, day: true, high: 9, low: 6 }, 0));
 
 // The ones with words in them, once more for each language in assets/lang. What the message says is in its file too.
@@ -74,6 +79,7 @@ for (const file of fs.readdirSync(path.join(root, 'assets/lang'))) {
   page('hidden-' + language, message(D.tr('New messages'), 'WhatsApp', '#22c55e', '3'));
   page('text-' + language, text(say(HI)));
   page('news-' + language, message(say(NEWS), say(NEWS), '#a8a8a8', ''));
+  for (const kind of N.KINDS) page('newyear-' + kind + '-' + language, greeting(kind));
   D.setLanguage('en');
 }
 
@@ -101,6 +107,12 @@ shown('group-word', message('\u{1F951}: Ana', 'WhatsApp', '#22c55e', ''));
 shown('messages', said('Mia', ['Hi', 'Are you home?', 'I am there in 10 minutes']));
 shown('key-before', message('Mia', 'WhatsApp', '#22c55e', ''));
 shown('key-after', said('Mia', 'Are you home?'));
+// The greetings of 2.3.4, four and three in a row, twice as big
+const wishes = N.KINDS.map(kind => pixels(greeting(kind)));
+png(path.join(root, 'docs/new-year.png'), W, H, (x, y) => {
+  const row = Math.floor(y / 344), a = x - row * 140, i = Math.floor(a / 280), j = y % 344;
+  return a >= 0 && a % 280 < 256 && j < 320 && row * 4 + i < 7 ? wishes[row * 4 + i][(j >> 1) * 128 + (a % 280 >> 1)] : -1;
+});
 // The emojis of 2.3.2, eight in a row, a dot 6 px big
 const fresh = D.EMOJI.slice(10, 34), dark = 0x000000, sheet = { w: 8 * 22 + 4, h: 3 * 22 + 4 };
 const tints = { y: 0xffd02e, k: 0, w: 0xffffff, b: 0x5ab9ff, r: parseInt(D.LOW.slice(1), 16), o: 0xff8a1f, s: 0xffc83d, g: parseInt(D.GREEN.slice(1), 16), p: 0xff8fb3, n: 0xb5713a, d: 0xa8a8a8 };

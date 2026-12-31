@@ -263,14 +263,18 @@ public class Main extends Activity {
   // ---- front screen: what is chosen here the helper gives to the phone's home screen ----
 
   Front front = new Front();
-  static final int NEWS = 1, MUSIC = 2, WEATHER = 3, SIGNAL = 4; // their rows
+  static final int WISH = -1, NEWS = 1, MUSIC = 2, WEATHER = 3, SIGNAL = 4; // their rows
+  /** Around New Year there is one more, before all the others. */
+  boolean season;
+  int line() { return season ? sel - 1 : sel; }
 
   /** A helper before 2.0 knows nothing of it. */
   boolean frontReady() { return Events.helper(this) && !Front.done(this).isEmpty(); }
 
   boolean volumeFirst;
 
-  void frontPage(int row) { front = Front.load(this); volumeFirst = front.music == 1; screen = FRONT; sel = row; view.invalidate(); }
+  void frontPage() { frontPage(frontReady() && Front.season() ? WISH : 0); }
+  void frontPage(int row) { front = Front.load(this); volumeFirst = front.music == 1; season = frontReady() && Front.season(); screen = FRONT; sel = season ? row + 1 : Math.max(0, row); view.invalidate(); }
 
   /** What the front screen does with messages: a page of its own. */
   void messages() { screen = MESSAGES; sel = 0; view.invalidate(); }
@@ -286,7 +290,8 @@ public class Main extends Activity {
       keep();
       return;
     }
-    if (i == 0) front.on = !front.on || front.gaveUp(this);
+    if (i == WISH) front.wish = (front.wish + d + Front.WISHES.length) % Front.WISHES.length;
+    else if (i == 0) front.on = !front.on || front.gaveUp(this);
     else if (i == NEWS) { if (d > 0) messages(); return; }
     else if (i == SIGNAL) front.plain = !front.plain;
     else if (i == MUSIC) { // round and round, and hidden is always the last one, whichever of the others was there at first
@@ -305,14 +310,15 @@ public class Main extends Activity {
     view.invalidate();
   }
 
-  /** While the weather is chosen here, the front screen starts with it when the phone is closed. The helper reads this. */
-  Boolean showing;
+  /** While the weather or the greeting is chosen here, the front screen starts with it when the phone is closed. The helper reads this. */
+  String showing;
   boolean here;
   void show() {
-    boolean now = here && front.on && !front.place.isEmpty() && (screen == FRONT && sel == WEATHER || screen == CITIES || screen == CITY);
-    if (showing != null && showing == now) return;
+    String now = !here || !front.on ? "" : screen == FRONT && season && line() == WISH ? front.wish < Front.WISHES.length - 1 ? "n" : ""
+      : !front.place.isEmpty() && (screen == FRONT && line() == WEATHER || screen == CITIES || screen == CITY) ? "0" : "";
+    if (now.equals(showing)) return;
     showing = now;
-    try (java.io.FileWriter w = new java.io.FileWriter(new File(getFilesDir(), "show"))) { w.write(now ? System.currentTimeMillis() + "\n" : ""); }
+    try (java.io.FileWriter w = new java.io.FileWriter(new File(getFilesDir(), "show"))) { w.write(now.isEmpty() ? "" : now + System.currentTimeMillis() + "\n"); }
     catch (java.io.IOException e) { } // it starts with the clock, as always
   }
 
@@ -458,7 +464,7 @@ public class Main extends Activity {
 
   // ---- what the keys do ----
 
-  int count() { return screen == MENU ? ROWS.length : screen == FRONT ? (frontReady() ? SIGNAL + 1 : 1) : screen == MESSAGES ? 5 : screen == CITY ? found.size() : screen == CITIES ? Math.min(Front.MOST, front.places.size() + 1) : screen == GUIDE ? PAGES.length - 2 : screen == ASK ? 1 : screen == UPDATES ? (updates() ? 2 + (busy() ? 0 : downloads().size()) : 1) : screen == BATTERY ? 1 : screen == BALANCE ? 5 : screen == LANGUAGE ? languages.size() : screen == TWEAKS ? (Events.helper(this) ? 6 : 2) : screen == HOME ? apps.size() : screen == ADD ? more.size() : screen == PEOPLE ? chats.size() : screen == QUIET ? (quiet() ? 4 : 1) : screen == EXCEPT ? excepted.size() + 1 : screen == EXCEPT_ADD ? rest.size() : removeRow() + (moves() ? 2 : 1); }
+  int count() { return screen == MENU ? ROWS.length : screen == FRONT ? (frontReady() ? SIGNAL + (season ? 2 : 1) : 1) : screen == MESSAGES ? 5 : screen == CITY ? found.size() : screen == CITIES ? Math.min(Front.MOST, front.places.size() + 1) : screen == GUIDE ? PAGES.length - 2 : screen == ASK ? 1 : screen == UPDATES ? (updates() ? 2 + (busy() ? 0 : downloads().size()) : 1) : screen == BATTERY ? 1 : screen == BALANCE ? 5 : screen == LANGUAGE ? languages.size() : screen == TWEAKS ? (Events.helper(this) ? 6 : 2) : screen == HOME ? apps.size() : screen == ADD ? more.size() : screen == PEOPLE ? chats.size() : screen == QUIET ? (quiet() ? 4 : 1) : screen == EXCEPT ? excepted.size() + 1 : screen == EXCEPT_ADD ? rest.size() : removeRow() + (moves() ? 2 : 1); }
 
   /** On the page of an app, calls or SMS, row 6 leads to its people. */
   boolean hasPeople() { String k = apps.get(app)[0]; return !Rule.isPerson(k) && (!k.startsWith("@") || k.equals(Events.CALL) || k.equals(Events.MISSED) || k.equals(Events.SMS)); }
@@ -598,7 +604,7 @@ public class Main extends Activity {
 
   void openMenu(int row) {
     if (ROWS[row] == HOME) home("");
-    else if (ROWS[row] == FRONT) frontPage(0);
+    else if (ROWS[row] == FRONT) frontPage();
     else if (ROWS[row] == HELPER) helperPage(MENU);
     else { screen = ROWS[row]; sel = 0; view.invalidate(); }
   }
@@ -618,8 +624,8 @@ public class Main extends Activity {
     Player.stop("test");
     if (screen == MENU) { finish(); return; }
     if (screen == HOME || screen == FRONT || screen == BATTERY || screen == TWEAKS || screen == UPDATES || screen == HELPER && helperFrom == MENU) { menu(screen); return; }
-    if (screen == GUIDE) { frontPage(0); return; }
-    if (screen == HELPER && helperFrom == FRONT) { frontPage(0); return; }
+    if (screen == GUIDE) { frontPage(); return; }
+    if (screen == HELPER && helperFrom == FRONT) { frontPage(); return; }
     if (screen == HELPER && (helperFrom == BATTERY || helperFrom == TWEAKS)) { screen = helperFrom; sel = 0; view.invalidate(); return; }
     if ((screen == PEOPLE || screen == CITY) && !typed.isEmpty()) { erase(); return; }
     if (screen == CITY) { asking++; if (front.places.isEmpty()) frontPage(WEATHER); else { cities(); sel = front.places.size(); } return; }
@@ -652,7 +658,7 @@ public class Main extends Activity {
     else if (screen == ASK) answer(true);
     else if (screen == MENU) openMenu(sel);
     else if (screen == LANGUAGE) speak(sel);
-    else if (screen == FRONT) { if (!frontReady()) helperPage(FRONT); else if (sel == WEATHER) cities(); else tune(sel, 1); }
+    else if (screen == FRONT) { if (!frontReady()) helperPage(FRONT); else if (line() == WEATHER) cities(); else tune(line(), 1); }
     else if (screen == MESSAGES) tune(sel, 1);
     else if (screen == CITIES) city(sel);
     else if (screen == CITY) pick(sel);
@@ -704,7 +710,7 @@ public class Main extends Activity {
     if (screen == PEOPLE) { letter(d); return; }
     if (screen == BALANCE) { balance(sel, d); return; }
     if (screen == TWEAKS) { if (Events.helper(this) || sel == balanceRow()) tweak(d); return; }
-    if (screen == FRONT) { if (frontReady()) tune(sel, d); return; }
+    if (screen == FRONT) { if (frontReady()) tune(line(), d); return; }
     if (screen == MESSAGES) { tune(sel, d); return; }
     if (screen == BATTERY || screen == CITY || screen == CITIES || screen == GUIDE || screen == EXCEPT || screen == EXCEPT_ADD || screen == QUIET && sel == 3) return;
     if (screen == ASK) return;
@@ -817,6 +823,15 @@ public class Main extends Activity {
       text(c, value, 234, y + h / 2 + 7, 19, !free ? FIXED : on ? 0xffd9eef0 : GREY, Paint.Align.CENTER, 112);
       tap(148, y, 200, y + h, () -> { m.sel = i; m.change(-1); });
       tap(200, y, 320, y + h, () -> { m.sel = i; m.change(1); });
+    }
+
+    static final String[] WISH_NAMES = {"Fireworks", "Glasses", "Confetti", "Fireplace", "Cat", "Snowy house", "Cocoa", "Off"};
+    /** The first row of the Front screen page around New Year, in gold. */
+    void wishes(Canvas c, float y, float h, Front f) {
+      option(c, 0, y, h, "", WISH_NAMES[f.wish]);
+      p.setFakeBoldText(true);
+      text(c, Lang.tr("NEW YEAR"), 16, y + h / 2 + 7, 20, 0xfff5c000, Paint.Align.LEFT, 134);
+      p.setFakeBoldText(false);
     }
 
     /** The row that leads to the strength of each colour. */
@@ -1031,9 +1046,11 @@ public class Main extends Activity {
         waits = Front.file(m).exists() && !done.endsWith(" " + f.id);
         String[][] rows = {{"Front screen", on ? "On" : "Off"}, {"Messages", ""}, {"Music", new String[]{"Keys: songs", "Keys: volume", "Hidden"}[f.music]},
           {"Weather", city.isEmpty() ? "Off" : Front.label(f.place)}, {"Signal, Wi-Fi", f.plain ? "Hidden" : "Shown"}};
+        final int more = m.season ? 1 : 0; final float h = m.season ? 37 : 44;
+        if (m.season) wishes(c, 42, h, f);
         for (int i = 0; i < rows.length; i++)
-          if (i == NEWS) leads(c, i, 42 + i * 44, 44, rows[i][0], () -> m.messages());
-          else option(c, i, 42 + i * 44, 44, rows[i][0], rows[i][1]);
+          if (i == NEWS) leads(c, i + more, 42 + (i + more) * h, h, rows[i][0], () -> m.messages());
+          else option(c, i + more, 42 + (i + more) * h, h, rows[i][0], rows[i][1]);
         String[][] words = {
           old ? new String[]{"Update Sailfish OS first:", "Settings, System, Sailfish", "OS updates. Yours is too old", "to show this. Then turn it", "on here again."}
             : failed ? new String[]{"It turned itself off: the", "phone's home screen had", "trouble with it. Turn it on", "to try once more."}
@@ -1052,9 +1069,18 @@ public class Main extends Activity {
             : new String[]{"Shown: the mobile signal,", "LTE or 3G, and Wi-Fi above", "the clock.", "Hidden: only the date, time", "and battery."}};
         String clock = f.plain ? "plain" : "clock";
         String[] pictures = {clock, message(f), new String[]{"music", "volume", clock}[f.music], "weather", clock};
-        int at = Math.min(m.sel, SIGNAL);
-        preview(c, 274, pictures[at], at == WEATHER ? city : "", on && (at != WEATHER || !city.isEmpty()));
-        words(c, TEXT, 289, 16, 21, 198, H - 44, words[at]);
+        int at = Math.min(m.line(), SIGNAL);
+        if (at == WISH) {
+          boolean none = f.wish == Front.WISHES.length - 1;
+          preview(c, 274, none ? clock : "newyear-" + Front.WISHES[f.wish], "", on);
+          words(c, TEXT, 289, 16, 21, 198, H - 44, m.helperBehind() ? new String[]{"This needs the newest", "helper: choose Helper in", "the menu and press Update."}
+            : none ? new String[]{"Off: just the clock, as", "always."}
+            : !on ? new String[]{"Turn on the front screen", "below to see it there."}
+            : new String[]{"Comes on at midnight, and", "shows first for 24 hours.", "", "Close the phone now to", "see it."});
+        } else {
+          preview(c, 274, pictures[at], at == WEATHER ? city : "", on && (at != WEATHER || !city.isEmpty()));
+          words(c, TEXT, 289, 16, 21, 198, H - 44, words[at]);
+        }
       } else if (m.screen == MESSAGES) {
         title = "Messages";
         Front f = m.front;
