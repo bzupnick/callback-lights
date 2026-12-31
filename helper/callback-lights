@@ -128,8 +128,8 @@ asleep() { echo $LOCK >| /sys/power/wake_unlock 2> /dev/null; }
 # exit 0: call is in-progress
 # exit 1: no call in progress
 talking() {
-  m=$(dbus-send --system --print-reply --reply-timeout=3000 --dest=org.ofono / org.ofono.Manager.GetModems 2> /dev/null | grep -o '/ril_[0-9]*' | head -n 1)
-  [ -n "$m" ] && dbus-send --system --print-reply --reply-timeout=3000 --dest=org.ofono "$m" org.ofono.VoiceCallManager.GetCalls 2> /dev/null | grep -q 'object path'
+  modem=$(dbus-send --system --print-reply --reply-timeout=3000 --dest=org.ofono / org.ofono.Manager.GetModems 2> /dev/null | grep -o '/ril_[0-9]*' | head -n 1)
+  [ -n "$modem" ] && dbus-send --system --print-reply --reply-timeout=3000 --dest=org.ofono "$modem" org.ofono.VoiceCallManager.GetCalls 2> /dev/null | grep -q 'object path'
 }
 
 # ---- Headphones: as chosen on the Tweaks page, "on" or "off" ----
