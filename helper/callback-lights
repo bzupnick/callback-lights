@@ -133,19 +133,16 @@ talking() {
 }
 
 # ---- Headphones: as chosen on the Tweaks page, "on" or "off" ----
-# Some headphones (the Soundcore Space A40 for one) set up the Bluetooth music link themselves, and
-# the wrong way round: they take the phone's listening end (the A2DP Sink role, which PulseAudio offers
-# so that another device can play music to the phone), the phone never gets an output for them, and
-# music stays on the speaker. The cure is in the sound server: the patched PulseAudio in pulseaudio/
-# of this repo adds the option enable_a2dp_source to module-bluez5-discover, and false stops offering
-# that end at all, so the link can only go the right way.
 # "on" writes the option into /etc/pulse/bluez5_discover_custom.pa (the phone's own default_sailfish.pa
-# includes that file when it exists, instead of its own load-module line), and loads the module anew
-# in the running server; "off" removes the file and loads the module as the phone would. The reload lets
-# go of the connected music devices, so they are connected again afterwards, not during a call.
+# includes that file when it exists, instead of its own load-module line; the helper owns that file)
+# and loads the module anew in the running server; "off" removes the file and loads the module as the
+# phone would. The reload lets go of the connected music devices, so they are connected again
+# afterwards, not during a call.
 # A sound server without the option (stock, or after an OS update put stock back) must never see the
-# file: the module would refuse to load and Bluetooth sound would be gone. So the file exists only while
-# the installed server knows the option, which is checked at every start and every change of the setting.
+# file: it rejects an argument it does not know, the module fails to load, and as that line of the
+# configuration sits in a .fail region the server does not start at all: no sound. So the file exists
+# only while the installed server knows the option, which is checked at every start and every change
+# of the setting.
 # What the app is told: "headphones" on, off or needs (on wanted, but no server with the option), and
 # "headphones-state": install (get the package), restart (installed, the running server is still the old
 # one), call (set up once the call ends), set HH:MM (done; music devices were connected again).
