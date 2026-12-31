@@ -14,7 +14,7 @@ import java.util.*;
 public class Main extends Activity {
   static final int HOME = 0, EDIT = 1, QUIET = 2, ADD = 3, PEOPLE = 4, HELPER = 5, MENU = 6, BATTERY = 7, TWEAKS = 8, UPDATES = 9, FRONT = 10, CITY = 11, GUIDE = 12, CITIES = 13, BALANCE = 14, LANGUAGE = 15, EXCEPT = 16, EXCEPT_ADD = 17, MESSAGES = 18, ASK = 19;
   static final String ADD_ROW = "+", HELPER_ROW = "!";
-  static final String LATEST = Updates.LATEST, HELPER_URL = LATEST + "/download/lights-helper.rpm", APP_URL = LATEST + "/download/lights.apk";
+  static final String LATEST = Updates.LATEST, HELPER_URL = LATEST + "/download/lights-helper.rpm", APP_URL = LATEST + "/download/lights.apk", PA_URL = LATEST + "/download/lights-pulseaudio.rpm";
   static final int WHITE = 0xffffffff, GREY = 0xffbababa, TEAL = 0xff8fcdd2, UNLIT = 0xff343a3d, FIXED = 0xff8a9296;
   static final int[] COLORS = {0xffc4605a, 0xffcb8850, 0xffcdb260, 0xff68a874, 0xff5a98bb};
   final List<String> languages = new ArrayList<>(); // to choose from, their codes
@@ -133,6 +133,7 @@ public class Main extends Activity {
    *  With the helper one file is enough: the helper carries the app of the same version. */
   List<String[]> downloads() {
     List<String[]> l = new ArrayList<>();
+    if (headphonesNeeds()) l.add(new String[]{Lang.tr("Sound server for Headphones"), PA_URL, "Press OK to download"});
     if (helperOld()) l.add(new String[]{Lang.tr("Lights {0} is out", latest()), HELPER_URL, "Press OK to download app and helper"});
     else if (appOld()) l.add(new String[]{Lang.tr("Lights {0} is out", latest()), APP_URL, "Press OK to download"});
     if (!l.isEmpty()) l.add(new String[]{Lang.tr("Separate files"), LATEST, "Not recommended. Opens GitHub"});
@@ -249,6 +250,22 @@ public class Main extends Activity {
     compare();
   }
 
+  /** Headphones: "on" has the helper keep the phone from offering the listening end of the Bluetooth music link (a sound server with that option is needed), "off" / "" leaves it. The helper reads it. */
+  File headphonesFile() { return new File(getFilesDir(), "headphones"); }
+  boolean headphones() { return "on".equals(Events.read(headphonesFile())); }
+  void setHeadphones(boolean on) {
+    try (java.io.FileWriter w = new java.io.FileWriter(headphonesFile())) { w.write(on ? "on\n" : "off\n"); }
+    catch (java.io.IOException e) { android.widget.Toast.makeText(this, "Could not save", android.widget.Toast.LENGTH_LONG).show(); }
+    view.invalidate();
+  }
+  String headphonesDone() { return Events.read(new File(Events.dir(this), "headphones")); }
+  /** A helper before 2.3.5 has no Headphones. */
+  boolean headphonesReady() { return !headphonesDone().isEmpty(); }
+  /** On is wanted, but the phone's sound server has no such option: the patched one is a download away. */
+  boolean headphonesNeeds() { return "needs".equals(headphonesDone()); }
+  /** What the helper last did for them: a word (ok, turning, fixed, failed, player) and the device's name. */
+  String[] headphonesState() { String s = Events.read(new File(Events.dir(this), "headphones-state")); int i = s.indexOf(' '); return i < 0 ? new String[]{s, ""} : new String[]{s.substring(0, i), s.substring(i + 1)}; }
+
   /** Left and right on a Tweaks row. */
   void tweak(int d) {
     if (sel == balanceRow()) { if (d > 0) balance(); return; }
@@ -257,7 +274,8 @@ public class Main extends Activity {
     else if (sel == 1) { if (keysDone().equals("yes")) { Rule.setKeys(this, !Rule.keys(this)); view.invalidate(); } }
     else if (sel == 2) setSound((sound() + d + SOUND.length) % SOUND.length);
     else if (sel == 3) setWifi(!"off".equals(wifi()));
-    else setBlue(!blue());
+    else if (sel == 4) setBlue(!blue());
+    else if (sel == 6) { if (headphonesReady()) setHeadphones(!headphones()); }
   }
 
   // ---- front screen: what is chosen here the helper gives to the phone's home screen ----
@@ -464,7 +482,7 @@ public class Main extends Activity {
 
   // ---- what the keys do ----
 
-  int count() { return screen == MENU ? ROWS.length : screen == FRONT ? (frontReady() ? SIGNAL + (season ? 2 : 1) : 1) : screen == MESSAGES ? 5 : screen == CITY ? found.size() : screen == CITIES ? Math.min(Front.MOST, front.places.size() + 1) : screen == GUIDE ? PAGES.length - 2 : screen == ASK ? 1 : screen == UPDATES ? (updates() ? 2 + (busy() ? 0 : downloads().size()) : 1) : screen == BATTERY ? 1 : screen == BALANCE ? 5 : screen == LANGUAGE ? languages.size() : screen == TWEAKS ? (Events.helper(this) ? 6 : 2) : screen == HOME ? apps.size() : screen == ADD ? more.size() : screen == PEOPLE ? chats.size() : screen == QUIET ? (quiet() ? 4 : 1) : screen == EXCEPT ? excepted.size() + 1 : screen == EXCEPT_ADD ? rest.size() : removeRow() + (moves() ? 2 : 1); }
+  int count() { return screen == MENU ? ROWS.length : screen == FRONT ? (frontReady() ? SIGNAL + (season ? 2 : 1) : 1) : screen == MESSAGES ? 5 : screen == CITY ? found.size() : screen == CITIES ? Math.min(Front.MOST, front.places.size() + 1) : screen == GUIDE ? PAGES.length - 2 : screen == ASK ? 1 : screen == UPDATES ? (updates() ? 2 + (busy() ? 0 : downloads().size()) : 1) : screen == BATTERY ? 1 : screen == BALANCE ? 5 : screen == LANGUAGE ? languages.size() : screen == TWEAKS ? (Events.helper(this) ? 7 : 2) : screen == HOME ? apps.size() : screen == ADD ? more.size() : screen == PEOPLE ? chats.size() : screen == QUIET ? (quiet() ? 4 : 1) : screen == EXCEPT ? excepted.size() + 1 : screen == EXCEPT_ADD ? rest.size() : removeRow() + (moves() ? 2 : 1); }
 
   /** On the page of an app, calls or SMS, row 6 leads to its people. */
   boolean hasPeople() { String k = apps.get(app)[0]; return !Rule.isPerson(k) && (!k.startsWith("@") || k.equals(Events.CALL) || k.equals(Events.MISSED) || k.equals(Events.SMS)); }
@@ -928,7 +946,7 @@ public class Main extends Activity {
       }
     }
 
-    static final String[] TWEAK = {"Keypad light", "Keys with lights", "Sound out", "IPv6 on Wi-Fi", "Blue light", "Colour balance"};
+    static final String[] TWEAK = {"Keypad light", "Keys with lights", "Sound out", "IPv6 on Wi-Fi", "Blue light", "Colour balance", "Headphones"};
     /** Words about the chosen row, under a line and its name: else they seem to belong to the last row. */
     void about(Canvas c, float y, String name, String... lines) {
       p.setColor(0xff3a3a3a); c.drawRect(16, y + 5, 304, y + 6, p);
@@ -1201,32 +1219,45 @@ public class Main extends Activity {
           boolean blue = m.blue();
           option(c, 4, 182, 34, "Blue light", blue ? "On" : "Off");
           colours(c, 5, 216, 34);
+          boolean phones = m.headphones(), fixes = m.headphonesReady();
+          option(c, 6, 250, 34, "Headphones", fixes ? phones ? "On" : "Off" : "–");
           waits = !w.isEmpty() && !w.equals(m.wifiDone()) || m.blueFile().exists() && !(blue ? "on" : "off").equals(m.blueDone())
-            || dims && m.keypadWaits() || m.soundFile().exists() && !Main.SOUND[snd].equals(m.soundDone());
+            || dims && m.keypadWaits() || m.soundFile().exists() && !Main.SOUND[snd].equals(m.soundDone())
+            || fixes && m.headphonesFile().exists() && !(phones ? m.headphonesDone().equals("on") || m.headphonesNeeds() : m.headphonesDone().equals("off"));
           if (m.sel == 0) {
-            if (!dims) about(c, 250, TWEAK[m.sel], "This needs the newest helper:", "choose Helper in the menu and press", "Update.");
-            else if (m.keypadDone().startsWith("no")) about(c, 250, TWEAK[m.sel], "This version of Sailfish OS lets the", "keys only be off or full.");
-            else if (keys == 0) about(c, 250, TWEAK[m.sel], "The keys stay dark.", "", "Left, right: how bright they are.");
-            else about(c, 250, TWEAK[m.sel], "How bright the keys are when they light", "up. The phone only knows on and off.", "",
+            if (!dims) about(c, 284, TWEAK[m.sel], "This needs the newest helper:", "choose Helper in the menu and press", "Update.");
+            else if (m.keypadDone().startsWith("no")) about(c, 284, TWEAK[m.sel], "This version of Sailfish OS lets the", "keys only be off or full.");
+            else if (keys == 0) about(c, 284, TWEAK[m.sel], "The keys stay dark.", "", "Left, right: how bright they are.");
+            else about(c, 284, TWEAK[m.sel], "How bright the keys are when they light", "up. The phone only knows on and off.", "",
               "When they light up is up to the phone:", "Settings, Keypad.");
             postInvalidateDelayed(1000); // follows the phone
           } else if (m.sel == 1) {
-            if (m.keysDone().equals("no")) about(c, 250, TWEAK[m.sel], "This version of Sailfish OS does not", "let Lights use the keys.");
-            else if (!can) about(c, 250, TWEAK[m.sel], "This needs the newest helper:", "choose Helper in the menu and press", "Update.");
-            else about(c, 250, TWEAK[m.sel], "On: with the phone closed, the keys light", "up with the lights, in the same rhythm,", "for a minute at most.", "", "Not for charging or a low battery.");
+            if (m.keysDone().equals("no")) about(c, 284, TWEAK[m.sel], "This version of Sailfish OS does not", "let Lights use the keys.");
+            else if (!can) about(c, 284, TWEAK[m.sel], "This needs the newest helper:", "choose Helper in the menu and press", "Update.");
+            else about(c, 284, TWEAK[m.sel], "On: with the phone closed, the keys light", "up with the lights, in the same rhythm,", "for a minute at most.", "", "Not for charging or a low battery.");
           } else if (m.sel == 2) {
             String now = m.soundNow();
             String goes = now.isEmpty() ? "" : Lang.tr("Sound goes to: {0}", Lang.tr(now));
-            if (snd == 2 && m.noBluetooth()) about(c, 250, TWEAK[m.sel], goes, "",
+            if (snd == 2 && m.noBluetooth()) about(c, 284, TWEAK[m.sel], goes, "",
               "No Bluetooth device ready for sound.", "Connect it in the phone's settings. If it", "is, disconnect it and connect it again.");
-            else about(c, 250, TWEAK[m.sel], goes, "",
+            else about(c, 284, TWEAK[m.sel], goes, "",
               "Stuck on the speaker, or on a Bluetooth", "device that is gone? Pick where it should", "go, then set it back to Auto.");
             postInvalidateDelayed(1000); // follows the phone
           }
-          else if (m.sel == 3) about(c, 250, TWEAK[m.sel], "Some routers wake the phone every few", "seconds over IPv6. Off saves battery then:", "5 days of standby on one phone, not 3.5.", "",
+          else if (m.sel == 3) about(c, 284, TWEAK[m.sel], "Some routers wake the phone every few", "seconds over IPv6. Off saves battery then:", "5 days of standby on one phone, not 3.5.", "",
             "Wi-Fi still works. Mobile data stays as is.");
-          else if (m.sel == 5) about(c, 250, TWEAK[m.sel], EVEN);
-          else about(c, 250, TWEAK[m.sel], "The phone's own blue light for chats. Off,", "so that it does not mix with your colours.", "On: the phone blinks blue as well.", "",
+          else if (m.sel == 5) about(c, 284, TWEAK[m.sel], EVEN);
+          else if (m.sel == 6) {
+            String[] st = m.headphonesState();
+            if (!fixes) about(c, 284, TWEAK[m.sel], "This needs the newest helper:", "choose Helper in the menu and press", "Update.");
+            else if (!phones) about(c, 284, TWEAK[m.sel], "Some headphones take the phone's listening", "end of the music link, and music stays on", "the speaker. On: the phone stops offering", "that end, so the link can only go the", "right way round.");
+            else if (m.headphonesNeeds() && st[0].equals("restart")) about(c, 284, TWEAK[m.sel], "The sound server for this is installed.", "Restart the phone, and it is on.");
+            else if (m.headphonesNeeds()) about(c, 284, TWEAK[m.sel], "This needs a sound server with the option:", "choose Updates in the menu and press OK", "on Sound server. Then tap the file in", "Files, Downloads, install it and restart", "the phone.");
+            else if (st[0].equals("call")) about(c, 284, TWEAK[m.sel], "A call is on. Set up once it ends.");
+            else about(c, 284, TWEAK[m.sel], "On" + (st[0].equals("set") ? " since " + st[1] : "") + ". The phone no longer offers the", "listening end, so headphones can only", "take the playing one. Until Off, no other", "device can play music to the phone over", "Bluetooth.");
+            postInvalidateDelayed(1000); // follows the helper
+          }
+          else about(c, 284, TWEAK[m.sel], "The phone's own blue light for chats. Off,", "so that it does not mix with your colours.", "On: the phone blinks blue as well.", "",
             "Your apps can still be blue.");
         }
       } else if (m.screen == BALANCE) {
