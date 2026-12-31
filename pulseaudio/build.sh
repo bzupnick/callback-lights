@@ -6,7 +6,7 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 commit=347ae2ec84d0d777921404a3828d637b9cd3a9bf   # tag sailfish/17.0+git2
-release=1.13.3.jolla.2.a2dp                        # sorts above the stock 1.13.3.jolla; .1 was the option alone
+release=1.13.3.jolla.3.a2dp                        # sorts above the stock 1.13.3.jolla; .1 option alone, .2 unregister on unload
 target=${TARGET:-SailfishOS-5.2.0.15-aarch64}
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 git init -q "$work/src"

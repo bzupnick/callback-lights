@@ -166,7 +166,7 @@ index 888d05c4f..15642d5d5 100644
  pa_hashmap* pa_bluetooth_discovery_get_transports(pa_bluetooth_discovery *y);
  #endif
 diff --git a/src/modules/bluetooth/module-bluez5-discover.c b/src/modules/bluetooth/module-bluez5-discover.c
-index b1c8eb6a7..ab8bb57bf 100644
+index b1c8eb6a7..f975bdfb5 100644
 --- a/src/modules/bluetooth/module-bluez5-discover.c
 +++ b/src/modules/bluetooth/module-bluez5-discover.c
 @@ -42,6 +42,7 @@ PA_MODULE_USAGE(
@@ -185,7 +185,19 @@ index b1c8eb6a7..ab8bb57bf 100644
      NULL
  };
  
-@@ -127,6 +129,7 @@ int pa__init(pa_module *m) {
+@@ -99,8 +101,9 @@ static pa_hook_result_t device_connection_changed_cb(pa_bluetooth_discovery *y,
+ 
+         if (m)
+             /* No need to duplicate the path here since the device object will
+-             * exist for the whole hashmap entry lifespan */
+-            pa_hashmap_put(u->loaded_device_paths, d->path, d->path);
++             * exist for the whole hashmap entry lifespan. The value is the
++             * module's index + 1, for pa__done to unload it. */
++            pa_hashmap_put(u->loaded_device_paths, d->path, PA_UINT32_TO_PTR(m->index + 1));
+         else
+             pa_log_warn("Failed to load module for device %s", d->path);
+ 
+@@ -127,6 +130,7 @@ int pa__init(pa_module *m) {
      uint32_t output_rate_refresh_interval_ms;
      bool enable_native_hsp_hs;
      bool enable_native_hfp_hf;
@@ -193,7 +205,7 @@ index b1c8eb6a7..ab8bb57bf 100644
  
      pa_assert(m);
  
-@@ -177,6 +180,16 @@ int pa__init(pa_module *m) {
+@@ -177,6 +181,16 @@ int pa__init(pa_module *m) {
          goto fail;
      }
  
@@ -210,7 +222,7 @@ index b1c8eb6a7..ab8bb57bf 100644
      output_rate_refresh_interval_ms = DEFAULT_OUTPUT_RATE_REFRESH_INTERVAL_MS;
      if (pa_modargs_get_value_u32(ma, "output_rate_refresh_interval_ms", &output_rate_refresh_interval_ms) < 0) {
          pa_log("Invalid value for output_rate_refresh_interval parameter.");
-@@ -191,7 +204,7 @@ int pa__init(pa_module *m) {
+@@ -191,7 +205,7 @@ int pa__init(pa_module *m) {
      u->output_rate_refresh_interval_ms = output_rate_refresh_interval_ms;
      u->loaded_device_paths = pa_hashmap_new(pa_idxset_string_hash_func, pa_idxset_string_compare_func);
  
@@ -219,3 +231,22 @@ index b1c8eb6a7..ab8bb57bf 100644
          goto fail;
  
      u->device_connection_changed_slot =
+@@ -219,8 +233,17 @@ void pa__done(pa_module *m) {
+     if (u->device_connection_changed_slot)
+         pa_hook_slot_free(u->device_connection_changed_slot);
+ 
+-    if (u->loaded_device_paths)
++    if (u->loaded_device_paths) {
++        /* The device modules hold a reference to the discovery: unloaded here, so
++         * that the discovery is torn down with this module and lets go of its
++         * endpoints. Otherwise a module loaded anew asserts on the object path
++         * the old discovery still holds. A device module that unloaded itself
++         * already is skipped. */
++        void *v;
++        while ((v = pa_hashmap_steal_first(u->loaded_device_paths)))
++            pa_module_unload_by_index(u->module->core, PA_PTR_TO_UINT32(v) - 1, true);
+         pa_hashmap_free(u->loaded_device_paths);
++    }
+ 
+     if (u->discovery)
+         pa_bluetooth_discovery_unref(u->discovery);

@@ -226,6 +226,14 @@ headphones_apply() {
   [ -n "$m" ] && [ $has = $want ] && { headphones_say $word; return 0; }
   talking && { headphones_say $word call; return 1; } # the reload would end a device's call link
   LOCK=$HP; awake 60
+  # The music devices let go first: a module loaded anew while one of them holds a music link has
+  # crashed the sound server and BlueZ with it. Connected again after, they get a link the right way round.
+  devs=$(connected_a2dp_sinks)
+  for d in $devs; do
+    echo "headphones: letting go of $d for the moment"
+    dbus-send --system --print-reply --reply-timeout=15000 --dest=org.bluez "$d" org.bluez.Device1.Disconnect > /dev/null 2>&1
+  done
+  [ -z "$devs" ] || sleep 2
   args=$(bt_module_args); [ $want = no ] || args="$args enable_a2dp_source=false"
   echo "headphones: loading the Bluetooth module anew, $word"
   [ -z "$m" ] || $PA unload-module "$m" > /dev/null 2>&1
@@ -233,10 +241,8 @@ headphones_apply() {
     echo "headphones: the sound server would not load the Bluetooth module with '$args'"
     if [ $want = yes ]; then rm -f $HPF; $PA load-module module-bluez5-discover $(bt_module_args) > /dev/null 2>&1; word=needs; fi
   fi
-  # The module let go of the music devices: connected again, they get a link the right way round.
-  for d in $(connected_a2dp_sinks); do
-    dbus-send --system --print-reply --reply-timeout=15000 --dest=org.bluez "$d" org.bluez.Device1.Disconnect > /dev/null 2>&1
-    sleep 2
+  for d in $devs; do
+    sleep 1
     dbus-send --system --print-reply --reply-timeout=30000 --dest=org.bluez "$d" org.bluez.Device1.Connect > /dev/null 2>&1
   done
   asleep
