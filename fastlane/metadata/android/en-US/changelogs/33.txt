@@ -1,1 +1,1 @@
-Tweaks, Speaker (needs the helper): after a crash of the phone's sound the speaker stays silent until a restart of the phone; on, the helper sets the sound up again in the right order instead. Off unless you turn it on; costs nothing otherwise.
+Tweaks, Speaker (needs the helper): after a crash of the phone's sound the speaker stays silent until a restart of the phone; on, the helper sets the sound up again in the right order instead. Off unless you turn it on; costs nothing otherwise. After a call, music the phone held back and did not let go of goes on again by itself.

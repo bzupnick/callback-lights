@@ -352,6 +352,39 @@ android_sound_anew() {
   [ -z "$p" ] || { echo "speaker: ending the Android side's sound program, $p"; kill $p 2> /dev/null; }
 }
 apps_anew() { [ -z "$anew" ] || { android_sound_anew; players_anew; }; }
+
+# After a call: the phone holds music back for the call and lets it go after. When the route the
+# call asked for could not be set (a headset that did not take the call link, say), the letting go
+# is skipped, and a player says Playing while its stream stays held: silence until the app is
+# started anew. Seen with the JBL Tour One M2. Asking the phone to decide its routes once more
+# makes it let go: a preference is set and unset again, the one that moves nothing, so sound stays
+# where it is. Three seconds after the call ends, once, Speaker on only.
+player_status() { $BUS --dest=$1 /org/mpris/MediaPlayer2 org.freedesktop.DBus.Properties.Get string:org.mpris.MediaPlayer2.Player string:PlaybackStatus 2> /dev/null | grep -o '"[A-Za-z]*"' | tr -d '"' | head -n 1; }
+# A music stream the server holds (corked) while a player says it plays.
+music_held() {
+  $PA list sink-inputs 2> /dev/null | awk '/^Sink Input/ { c = "" } /Corked: yes/ { c = "yes" } /media.role = "x-maemo"/ && c == "yes" { f = 1 } END { exit !f }' || return 1
+  for n in $(players); do [ "$(player_status $n)" = Playing ] && return 0; done
+  return 1
+}
+# The nudge: with Bluetooth chosen on the Tweaks page that preference is let go of (the phone picks
+# the headset anyway), otherwise Bluetooth is preferred for a moment (it is where sound is, or no
+# headset is there and nothing moves); then the choice from the page is put back, as sound() does.
+music_nudge() {
+  case "$(head -c 9 "$A/sound" 2> /dev/null)" in bluetooth*) $R Prefer suu bluetootha2dp 145 0 ;; *) $R Prefer suu bluetootha2dp 145 1 ;; esac > /dev/null 2>&1
+  sleep 1
+  sound
+}
+music_tick() {
+  [ -e /run/$SP-call ] || return 0
+  speaker_on || { rm -f /run/$SP-call; return 0; }
+  [ $(( $(date +%s) - $(stat -c %Y /run/$SP-call 2> /dev/null || echo 0) )) -ge 3 ] || return 0
+  rm -f /run/$SP-call
+  music_held || return 0
+  echo "speaker: music held after the call, asking the phone to route again"
+  music_nudge
+  sleep 2
+  if music_held; then echo "speaker: music still held"; else echo "speaker: music let go"; fi
+}
 # Done, and well: music off the silent output, the apps that were playing started anew, and for a
 # minute music is kept off the silent output while apps come back with new streams.
 speaker_done() {
@@ -584,6 +617,7 @@ watch() {
     s=$(saved speaker)
     if [ "$s" != "$splast" ] || { [ -d "$D" ] && [ ! -e "$D/speaker" ]; }; then splast=$s; speaker_setting; fi
     speaker_tick
+    music_tick
     f=$(saved front)
     if [ "$f" != "$frontlast" ] || { [ -d "$D" ] && [ ! -e "$D/front" ]; }; then front && frontlast=$f; fi
     w=$(saved show)
@@ -636,6 +670,7 @@ parse() {
           # The phone keeps this pattern on for as long as a missed call has not been looked at.
           on|off) [ "$v" = PatternCommunicationCall ] && tell missed $what ;;
           charger) tell charger "$v"; [ "$v" = off ] && unplugged ;;
+          call) tell call "$v"; [ "$v" = none ] && : >| /run/callback-lights-speaker-call ;; # see music_tick
           *) tell "$what" "$v" ;;
         esac
         what= ;;
