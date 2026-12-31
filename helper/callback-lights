@@ -452,8 +452,9 @@ watch() {
     tile
     k=$(saved keypad-light)
     [ "$k" != "$keypadlast" ] && keypad && keypadlast=$k
+    # Not before the app's folder can be read (early after a restart): an unreadable setting is not "off".
     h=$(saved headphones)
-    if [ "$h" != "$hplast" ] || { [ -d "$D" ] && [ ! -e "$D/headphones" ]; }; then [ -e "$D/headphones" ] || hp_said=; headphones_apply && hplast=$h; fi
+    if [ -d "$A" ] && { [ "$h" != "$hplast" ] || { [ -d "$D" ] && [ ! -e "$D/headphones" ]; }; }; then [ -e "$D/headphones" ] || hp_said=; headphones_apply && hplast=$h; fi
     f=$(saved front)
     if [ "$f" != "$frontlast" ] || { [ -d "$D" ] && [ ! -e "$D/front" ]; }; then front && frontlast=$f; fi
     w=$(saved show)
