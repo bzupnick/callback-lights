@@ -1,5 +1,5 @@
 diff --git a/src/modules/bluetooth/bluez5-util.c b/src/modules/bluetooth/bluez5-util.c
-index 7d71c59..4ba43f0 100644
+index 7d71c596a..67180e304 100644
 --- a/src/modules/bluetooth/bluez5-util.c
 +++ b/src/modules/bluetooth/bluez5-util.c
 @@ -149,6 +149,7 @@ struct pa_bluetooth_discovery {
@@ -25,19 +25,76 @@ index 7d71c59..4ba43f0 100644
  pa_hashmap* pa_bluetooth_discovery_get_transports(pa_bluetooth_discovery *y) {
      pa_assert(y);
      pa_assert(PA_REFCNT_VALUE(y) > 0);
-@@ -1868,8 +1877,9 @@ finish:
+@@ -1529,6 +1538,46 @@ static pa_bluetooth_adapter* adapter_create(pa_bluetooth_discovery *y, const cha
+     return a;
+ }
+ 
++/* Tell BlueZ to forget our endpoints. Without this they stay registered, with their service
++ * records, until the D-Bus connection goes away, i.e. until the daemon exits: the module could
++ * not be loaded again (RegisterApplication: Already Exists) and a remote device could still pick
++ * an endpoint that no longer exists here. */
++static void adapter_unregister_endpoints(pa_bluetooth_adapter *a) {
++    static const char *const legacy[] = { A2DP_SINK_ENDPOINT "/sbc", A2DP_SOURCE_ENDPOINT "/sbc" };
++    const char *path;
++    DBusMessage *m, *r;
++    DBusError error;
++    unsigned i;
++
++    if (!a->application_registered && !a->legacy_endpoints_registered)
++        return;
++
++    for (i = 0; i < (a->application_registered ? 1 : PA_ELEMENTSOF(legacy)); i++) {
++        if (a->application_registered) {
++            path = A2DP_OBJECT_MANAGER_PATH;
++            pa_log_debug("Unregistering media application from adapter %s", a->path);
++            pa_assert_se(m = dbus_message_new_method_call(BLUEZ_SERVICE, a->path, BLUEZ_MEDIA_INTERFACE, "UnregisterApplication"));
++        } else {
++            path = legacy[i];
++            pa_log_debug("Unregistering %s from adapter %s", path, a->path);
++            pa_assert_se(m = dbus_message_new_method_call(BLUEZ_SERVICE, a->path, BLUEZ_MEDIA_INTERFACE, "UnregisterEndpoint"));
++        }
++        pa_assert_se(dbus_message_append_args(m, DBUS_TYPE_OBJECT_PATH, &path, DBUS_TYPE_INVALID));
++
++        dbus_error_init(&error);
++        if (!(r = dbus_connection_send_with_reply_and_block(pa_dbus_connection_get(a->discovery->connection), m, -1, &error))) {
++            pa_log_info("%s(%s) on adapter %s failed: %s: %s", dbus_message_get_member(m), path, a->path, error.name, error.message);
++            dbus_error_free(&error);
++        } else
++            dbus_message_unref(r);
++
++        dbus_message_unref(m);
++    }
++
++    a->application_registered = false;
++    a->legacy_endpoints_registered = false;
++}
++
+ static void adapter_free(pa_bluetooth_adapter *a) {
+     pa_bluetooth_device *d;
+     void *state;
+@@ -1537,6 +1586,7 @@ static void adapter_free(pa_bluetooth_adapter *a) {
+     pa_assert(a->discovery);
+ 
+     adapter_deregister_battery_provider(a);
++    adapter_unregister_endpoints(a);
+ 
+     PA_HASHMAP_FOREACH(d, a->discovery->devices, state)
+         if (d->adapter == a)
+@@ -1868,8 +1918,11 @@ finish:
          const pa_a2dp_endpoint_conf *endpoint_conf;
          endpoint_conf = pa_bluetooth_get_a2dp_endpoint_conf("sbc");
          pa_assert(endpoint_conf);
 -        register_legacy_sbc_endpoint(y, endpoint_conf, path, A2DP_SINK_ENDPOINT "/sbc",
 -                PA_BLUETOOTH_UUID_A2DP_SINK);
++        if ((a = pa_hashmap_get(y->adapters, path)))
++            a->legacy_endpoints_registered = true;
 +        if (y->enable_a2dp_source)
 +            register_legacy_sbc_endpoint(y, endpoint_conf, path, A2DP_SINK_ENDPOINT "/sbc",
 +                    PA_BLUETOOTH_UUID_A2DP_SINK);
          register_legacy_sbc_endpoint(y, endpoint_conf, path, A2DP_SOURCE_ENDPOINT "/sbc",
                  PA_BLUETOOTH_UUID_A2DP_SOURCE);
          pa_log_warn("Only SBC codec is available for A2DP profiles");
-@@ -2859,7 +2869,7 @@ static DBusHandlerResult object_manager_handler(DBusConnection *c, DBusMessage *
+@@ -2859,7 +2912,7 @@ static DBusHandlerResult object_manager_handler(DBusConnection *c, DBusMessage *
  
              codec_id = endpoint_conf->id.codec_id;
  
@@ -46,7 +103,7 @@ index 7d71c59..4ba43f0 100644
                  capabilities_size = endpoint_conf->fill_capabilities(capabilities);
                  pa_assert(capabilities_size != 0);
                  endpoint = pa_sprintf_malloc("%s/%s", A2DP_SINK_ENDPOINT, endpoint_conf->bt_codec.name);
-@@ -2904,7 +2914,7 @@ static void object_manager_done(pa_bluetooth_discovery *y) {
+@@ -2904,7 +2957,7 @@ static void object_manager_done(pa_bluetooth_discovery *y) {
              A2DP_OBJECT_MANAGER_PATH);
  }
  
@@ -55,7 +112,7 @@ index 7d71c59..4ba43f0 100644
      pa_bluetooth_discovery *y;
      DBusError err;
      DBusConnection *conn;
-@@ -2925,6 +2935,7 @@ pa_bluetooth_discovery* pa_bluetooth_discovery_get(pa_core *c, int headset_backe
+@@ -2925,6 +2978,7 @@ pa_bluetooth_discovery* pa_bluetooth_discovery_get(pa_core *c, int headset_backe
      y->enable_native_hsp_hs = enable_native_hsp_hs;
      y->enable_native_hfp_hf = enable_native_hfp_hf;
      y->enable_msbc = enable_msbc;
@@ -63,7 +120,7 @@ index 7d71c59..4ba43f0 100644
      y->adapters = pa_hashmap_new_full(pa_idxset_string_hash_func, pa_idxset_string_compare_func, NULL,
                                        (pa_free_cb_t) adapter_free);
      y->devices = pa_hashmap_new_full(pa_idxset_string_hash_func, pa_idxset_string_compare_func, NULL,
-@@ -2981,7 +2992,7 @@ pa_bluetooth_discovery* pa_bluetooth_discovery_get(pa_core *c, int headset_backe
+@@ -2981,7 +3035,7 @@ pa_bluetooth_discovery* pa_bluetooth_discovery_get(pa_core *c, int headset_backe
      count = pa_bluetooth_a2dp_endpoint_conf_count();
      for (i = 0; i < count; i++) {
          endpoint_conf = pa_bluetooth_a2dp_endpoint_conf_iter(i);
@@ -72,7 +129,7 @@ index 7d71c59..4ba43f0 100644
              endpoint = pa_sprintf_malloc("%s/%s", A2DP_SINK_ENDPOINT, endpoint_conf->bt_codec.name);
              endpoint_init(y, endpoint);
              pa_xfree(endpoint);
-@@ -3074,7 +3085,7 @@ void pa_bluetooth_discovery_unref(pa_bluetooth_discovery *y) {
+@@ -3074,7 +3128,7 @@ void pa_bluetooth_discovery_unref(pa_bluetooth_discovery *y) {
          for (i = 0; i < count; i++) {
              endpoint_conf = pa_bluetooth_a2dp_endpoint_conf_iter(i);
  
@@ -82,10 +139,18 @@ index 7d71c59..4ba43f0 100644
                  endpoint_done(y, endpoint);
                  pa_xfree(endpoint);
 diff --git a/src/modules/bluetooth/bluez5-util.h b/src/modules/bluetooth/bluez5-util.h
-index 888d05c..1a0e987 100644
+index 888d05c4f..15642d5d5 100644
 --- a/src/modules/bluetooth/bluez5-util.h
 +++ b/src/modules/bluetooth/bluez5-util.h
-@@ -249,12 +249,13 @@ static inline bool pa_bluetooth_uuid_is_hsp_hs(const char *uuid) {
+@@ -178,6 +178,7 @@ struct pa_bluetooth_adapter {
+ 
+     bool valid;
+     bool application_registered;
++    bool legacy_endpoints_registered;
+     bool battery_provider_registered;
+ };
+ 
+@@ -249,12 +250,13 @@ static inline bool pa_bluetooth_uuid_is_hsp_hs(const char *uuid) {
  #define HEADSET_BACKEND_AUTO 2
  #define HEADSET_BACKEND_DROID 3
  
@@ -101,7 +166,7 @@ index 888d05c..1a0e987 100644
  pa_hashmap* pa_bluetooth_discovery_get_transports(pa_bluetooth_discovery *y);
  #endif
 diff --git a/src/modules/bluetooth/module-bluez5-discover.c b/src/modules/bluetooth/module-bluez5-discover.c
-index b1c8eb6..ab8bb57 100644
+index b1c8eb6a7..ab8bb57bf 100644
 --- a/src/modules/bluetooth/module-bluez5-discover.c
 +++ b/src/modules/bluetooth/module-bluez5-discover.c
 @@ -42,6 +42,7 @@ PA_MODULE_USAGE(

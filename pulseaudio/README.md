@@ -23,11 +23,16 @@ includes when it exists) and loads the module anew; off removes the file. See
 
 ## Files
 
-* `fix.patch`: the change, 3 files, 33 lines. Applies to
-  github.com/sailfishos/pulseaudio at tag `sailfish/17.0+git2`.
+* `fix.patch`: the change, 3 files. Two parts: the option, and a fix that
+  makes the module unload cleanly (PulseAudio never told BlueZ to forget its
+  endpoints, so a module loaded anew got "Already Exists" and BlueZ went on
+  offering endpoints that no longer existed; the helper loads the module anew
+  to switch the option, so it needs this). Applies to
+  github.com/sailfishos/pulseaudio at tag `sailfish/17.0+git2`. Sent to Jolla
+  as [sailfishos/pulseaudio#13](https://github.com/sailfishos/pulseaudio/pull/13).
 * `build.sh`: builds the package as `../out/lights-pulseaudio.rpm` with the
   Sailfish Platform SDK Docker image (needs Docker), release
-  `1.13.3.jolla.1.a2dp`, which sorts above the stock release and below Jolla's
+  `1.13.3.jolla.2.a2dp`, which sorts above the stock release and below Jolla's
   next one, so a Sailfish OS update puts Jolla's own package back.
 
 ## Install
