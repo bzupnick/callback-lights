@@ -4,6 +4,11 @@ What changed in Lights, newest first. The website shows the same text: https://h
 
 To update with the helper, install the new `lights-helper.rpm`: since 1.9.4 it carries the app too. Without the helper, install the new `lights.apk`. Your settings stay.
 
+## 2.3.5 (unreleased): Headphones that connect the wrong way round
+
+### New
+- **Headphones** on the **Tweaks** page (needs the helper), off at first. Some headphones, such as the Soundcore Space A40, set up the Bluetooth music link themselves and the wrong way round: they take the phone's listening end, the phone never gets an output for them, and music stays on the speaker. The phone offers that end so that another device can play music to it, and its sound server has no switch for that, so the repo now carries a small patch to Jolla's sound server that adds one (`pulseaudio/`, built as `lights-pulseaudio.rpm`). On, the helper sets that switch in the sound server's configuration and loads its Bluetooth module anew, so no device can take the listening end any more; off puts it back. The page says so when the patched sound server is missing, and Updates offers it. Until it is off, no other device can play music to the phone over Bluetooth. Nothing is changed during a call.
+
 ## 2.3.4 (2026-12-31): Happy New Year
 
 ### New

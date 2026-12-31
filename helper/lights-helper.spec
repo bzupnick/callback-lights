@@ -50,6 +50,8 @@ systemctl daemon-reload || :
 systemctl enable callback-lights || :
 systemctl restart callback-lights || :
 systemctl try-restart callback-lights-keys callback-lights-cable callback-lights-dim || :
+# Test builds of this version ran Headphones as a service of its own; the setting lives in the sound server's configuration now.
+systemctl stop callback-lights-headphones 2> /dev/null || :
 %patterns false
 # The app that came along goes into Android, unless the same or a newer one is there already.
 # Without a running Android it is skipped: Lights then offers the app on its own.
@@ -68,6 +70,7 @@ fi
 if [ "$1" = 0 ]; then
   systemctl disable --now callback-lights || :
   systemctl stop callback-lights-dim || :
+  /bin/sh /usr/libexec/callback-lights headphones off || :
   /bin/sh /usr/libexec/callback-lights wifi on || :
   /bin/sh /usr/libexec/callback-lights sound-auto || :
   rm -f /home/.appsupport/instance/defaultuser/data/data/app.callback.lights/files/events/helper /home/.appsupport/instance/defaultuser/data/data/app.callback.lights/files/letters /run/callback-lights-tile/letters
